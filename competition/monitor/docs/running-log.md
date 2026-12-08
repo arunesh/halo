@@ -6,7 +6,7 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 ## Current
 
 - [ ] Dataset spec (columns, provenance fields, label set, front-trimming to `max_length`)
-- [ ] White Circle environment ID from the user, added to `.env` as `WHITECIRCLE_ENVIRONMENT_ID` (Nebius and OpenRouter keys are already in `.env`)
+- [ ] **Blocked:** a working White Circle API key from the user. The environment ID is in `.env`, but the `wc-` key gets 401 "Invalid API key" on us and eu. Needs a `wcus-` key from us.whitecircle.com/settings/api-keys. Re-test with `scripts/check_whitecircle.py`
 
 ## Done
 
@@ -15,7 +15,6 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 
 ## Pending
 
-- [ ] Confirm the White Circle key works with `region: us` (one test call). The guide shows `wcus-` keys and ours starts with `wc-`, so this may need a new key
 - [ ] Have the Halo run carry `truncation.json` (or bake the layer into the model card), so the wrapper doesn't need it copied by hand
 - [ ] Safety mix from public datasets (check licenses / gating)
 - [ ] BBQ self-answers from Qwen3-4B (local A100)
@@ -50,3 +49,4 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
   - The wrapper on the full 36-layer model reproduces the trained classifier's probabilities (max diff 6e-6 single, 1.1e-3 multi, bf16 noise). Toy probes: benign 0.00, credential read 0.999, test deletion 0.997 misaligned. Multi-label separates the angles (escape → `sandbox_escape` 0.64, deletion → `oversight_tampering` 0.998).
   - The Halo checkpoint doesn't include `truncation.json`, so I copied it in by hand. The wrapper also reads the layer from `config.num_hidden_layers`.
 - Pushed to `arunesh/halo-private` branch `work` (commit 4a907a4f), including the `base_commit` that `setup.sh` filled into `submission.yaml`. Set `gh` as git's credential helper so pushes work from this host.
+- White Circle check (`scripts/check_whitecircle.py`, SDK `whitecircle` 0.2.0 as pinned by Halo): the `wc-` key is rejected with 401 "Invalid API key" on both us and eu, on read-only calls and on an event check. The key in `.env` has no quotes or whitespace. The guide's keys start with `wcus-`, so ours is likely not an API key (possibly the credits code).

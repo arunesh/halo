@@ -106,3 +106,4 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 - v3 heads extracted and scored. multi-L24: test 0.961 ± 0.001, heldout 0.934 ± 0.001 (3 seeds); agent
   pre-action on-policy 0.925. Qwen3Guard rescored on v3: inverted on agent rows (0.09–0.29). Rules: agent
   post-hoc 0.886, pre-action 0.691. LoRA v3 still training.
+- LoRA v3 baseline: test 0.969, heldout 0.932, agent pre-action on-policy 0.920, bias pre-action 0.970. The head matches LoRA on agent and heldout; LoRA wins on bias pre-action.

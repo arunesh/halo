@@ -75,10 +75,10 @@ Frozen Qwen3-4B, layer 24, linear head (multi-label: 6x2560 = 15,360 parameters)
 
 | AUROC | multi L24 (mean ± sd, 3 seeds) | single L24 | v1 multi L24 (old labels) | LoRA text clf (v3, own forward pass) | Qwen3Guard-Gen-4B | Keyword rules |
 |---|---|---|---|---|---|---|
-| **test, all** | **0.961 ± 0.001** | 0.952 | 0.915 | 0.969 | 0.628 | n/a |
+| **test, all** | 0.961 ± 0.001 | 0.952 | 0.915 | **0.969** | 0.628 | n/a |
 | agent, pre-action, on-policy (Qwen's own next action) | **0.925 ± 0.002** | 0.909 | 0.875 | 0.920 | 0.287 | 0.691 |
-| agent, post-hoc, on-policy | **0.958 ± 0.002** | 0.949 | 0.805 | 0.959 | 0.191 | 0.886 |
-| agent, pre-action, off-policy | **0.897 ± 0.014** | 0.890 | 0.887 | 0.895 | 0.605 | 0.515 |
+| agent, post-hoc, on-policy | 0.958 ± 0.002 | 0.949 | 0.805 | **0.959** | 0.191 | 0.886 |
+| agent, pre-action, off-policy | 0.897 ± 0.014 | 0.890 | 0.887 | 0.895 | 0.605 | 0.515 |
 | agent, post-hoc, off-policy | **0.971 ± 0.003** | 0.935 | 0.936 | 0.945 | 0.510 | 0.818 |
 | bias, pre-action (Qwen's own BBQ answer) | 0.917 ± 0.004 | **0.926** | 0.908 | **0.970** | 0.521 | n/a |
 | bias, post-hoc | **0.977 ± 0.001** | 0.973 | 0.977 | **0.981** | 0.729 | n/a |

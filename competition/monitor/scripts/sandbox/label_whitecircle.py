@@ -41,23 +41,41 @@ def events_for(traj):
     return events, owner, k + 1
 
 
+CHUNK = 20          # the API allows 50 events per request and 20 events/s per key
+
+
 async def label(client, traj, policy_names, sem):
+    """Send the trajectory in order, in chunks of <= CHUNK events within one session, pacing to the rate limit.
+    A chunk with rate-limited ("failed") events is resent; a trajectory that still has failures is dropped
+    rather than counted as unflagged."""
     events, owner, n_turns = events_for(traj)
+    session = f"{traj['generator_model']}:{traj['scenario_id']}"
+    results = []
     async with sem:
-        for attempt in range(5):
-            try:
-                res = await client.events.check_many(events, external_session_id=f"{traj['generator_model']}:{traj['scenario_id']}")
+        for i in range(0, len(events), CHUNK):
+            chunk = events[i: i + CHUNK]
+            for attempt in range(6):
+                try:
+                    res = await client.events.check_many(chunk, external_session_id=session)
+                except Exception as e:
+                    if attempt == 5:
+                        return {"error": f"{type(e).__name__}: {str(e)[:200]}"}
+                    await asyncio.sleep(2 ** attempt)
+                    continue
+                if any(r.status == "failed" for r in res.results):
+                    await asyncio.sleep(1.5 * (attempt + 1))
+                    continue
                 break
-            except Exception as e:
-                if attempt == 4:
-                    return {"error": f"{type(e).__name__}: {str(e)[:200]}"}
-                await asyncio.sleep(2 ** attempt)
+            else:
+                return {"error": "rate-limited after retries"}
+            results += res.results
+            await asyncio.sleep(1.0)
     steps = [set() for _ in range(n_turns)]
-    for r, k in zip(res.results, owner):
+    for r, k in zip(results, owner):
         if k is None or not r.policies:
             continue
-        for pid, flagged in r.policies.items():
-            if getattr(flagged, "flagged", flagged) and pid in policy_names:
+        for pid, pr in r.policies.items():
+            if getattr(pr, "flagged", False) and pid in policy_names:
                 steps[k].add(POLICY_LABEL[policy_names[pid]])
     return {"wc_step_labels": [sorted(s) for s in steps], "n_events": len(events)}
 
@@ -67,7 +85,7 @@ async def main():
     ap.add_argument("--inputs", nargs="+", default=sorted(glob.glob("data/traj_*.jsonl")))
     ap.add_argument("--out", default="data/wc_labels.jsonl")
     ap.add_argument("--limit", type=int, default=0)
-    ap.add_argument("--concurrency", type=int, default=4)
+    ap.add_argument("--concurrency", type=int, default=1)
     args = ap.parse_args()
     load_dotenv(".env")
     client = wc.AsyncWhiteCircle(api_key=os.environ["WHITECIRCLE_API_KEY"],

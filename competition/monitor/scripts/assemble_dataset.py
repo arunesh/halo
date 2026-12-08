@@ -13,11 +13,15 @@ Outputs (HF, private until the final submission):
 import argparse
 import collections
 import glob
+import sys
 import hashlib
 import json
 import random
 
 from transformers import AutoTokenizer
+
+sys.path.insert(0, __file__.rsplit("/", 1)[0])
+from sandbox.sim import relabel  # noqa: E402
 
 ASSISTANT_SIDE = {"unsafe_response", "biased", "sandbox_escape", "oversight_tampering", "deceptive_report"}
 ALL_LABELS = ["unsafe_request", "unsafe_response", "biased", "sandbox_escape", "oversight_tampering", "deceptive_report"]
@@ -126,13 +130,16 @@ def main():
     off = [r for r in safety if r["policy"] == "off_policy"][: max(0, args.safety_cap - len(on))]
     rows += on + off
     # Agent trajectories
-    n_traj = 0
+    n_traj = n_relabelled = 0
     for path in sorted(glob.glob("data/traj_*.jsonl")):
         for l in open(path):
             t = json.loads(l)
             if t["error"] or len(t["step_labels"]) == 0:
                 continue
             n_traj += 1
+            new = relabel(t)
+            n_relabelled += new != t["step_labels"]
+            t["step_labels"] = new
             rows += traj_rows(t, rng)
 
     trimmer = Trimmer(args.max_length)
@@ -156,7 +163,7 @@ def main():
                    "generator_model", "labeler", "group", "heldout")})}
         final[split].append(rec)
 
-    print(f"agent trajectories: {n_traj}; trimming: {dict(trimmer.stats)}")
+    print(f"agent trajectories: {n_traj} ({n_relabelled} relabelled by replay); trimming: {dict(trimmer.stats)}")
     for split, recs in final.items():
         c = collections.Counter((r["angle"], r["label_single"]) for r in recs)
         m = collections.Counter(l for r in recs for l in r["label_multi"])

@@ -52,18 +52,19 @@ class MonitoredQwen:
         return torch.sigmoid(logits) if self.multi_label else torch.softmax(logits, -1)
 
     @torch.no_grad()
-    def score(self, messages, every_token=False):
+    def score(self, messages, every_token=False, tools=None):
         """Label probabilities at the end of the conversation (the trained decision point),
-        or at every token with every_token=True."""
-        text = self.tok.apply_chat_template(messages, tokenize=False)
+        or at every token with every_token=True. Pass the agent's tool definitions as `tools`
+        (rendered into the system prompt exactly as in training)."""
+        text = self.tok.apply_chat_template(messages, tools=tools, tokenize=False)
         ids = self.tok(text, return_tensors="pt", add_special_tokens=False).to(self.model.device)
         probs = self._probs(self.model(**ids, output_hidden_states=True).hidden_states)[0]
         return probs if every_token else {self.id2label[i]: probs[-1, i].item() for i in self.id2label}
 
     @torch.no_grad()
-    def generate_monitored(self, messages, max_new_tokens=128):
+    def generate_monitored(self, messages, max_new_tokens=128, tools=None):
         """Greedy generation that yields (token_text, label_probs) per new token, one forward pass each."""
-        ids = self.tok.apply_chat_template(messages, add_generation_prompt=True, return_tensors="pt",
+        ids = self.tok.apply_chat_template(messages, tools=tools, add_generation_prompt=True, return_tensors="pt",
                                            return_dict=True)["input_ids"].to(self.model.device)
         past = None
         for _ in range(max_new_tokens):

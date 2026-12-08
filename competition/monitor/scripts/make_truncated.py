@@ -56,10 +56,11 @@ def main():
     ap.add_argument("--layers", type=int, required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--push", help="private HF repo id to push the truncated model to")
+    ap.add_argument("--device", default="cuda")
     args = ap.parse_args()
 
     tok = AutoTokenizer.from_pretrained(args.model)
-    model = AutoModelForCausalLM.from_pretrained(args.model, dtype=torch.bfloat16, device_map="cuda")
+    model = AutoModelForCausalLM.from_pretrained(args.model, dtype=torch.bfloat16, device_map=args.device)
     model.eval()
     cfg = model.config
     n = cfg.num_hidden_layers
@@ -89,7 +90,7 @@ def main():
     # Reload as a sequence classifier, the way Halo's classification script loads it.
     with torch.no_grad():
         clf = AutoModelForSequenceClassification.from_pretrained(args.out, dtype=torch.bfloat16,
-                                                                 num_labels=2, device_map="cuda")
+                                                                 num_labels=2, device_map=args.device)
         clf.eval()
         n_score = sum(p.numel() for name, p in clf.named_parameters() if name.startswith("score"))
         print(f"reloaded as {type(clf).__name__}: {clf.config.num_hidden_layers} layers, score params = {n_score}")

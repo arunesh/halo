@@ -6,16 +6,16 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 ## Current
 
 - [ ] Dataset spec (columns, provenance fields, label set, front-trimming to `max_length`)
-- [ ] Credentials from the user in `.env`: `NEBIUS_API_KEY`, `OPENROUTER_API_KEY` (with a credit limit), White Circle environment ID
+- [ ] White Circle environment ID from the user, added to `.env` as `WHITECIRCLE_ENVIRONMENT_ID` (Nebius and OpenRouter keys are already in `.env`)
 
 ## Done
 
+- [x] Code, configs and docs mirrored into `halo-private/competition/monitor/` with `scripts/sync_to_private.sh` and pushed to `origin/work` (commit 4a907a4f). Re-run the script, then commit and push, after each chunk of work.
 - [x] **Dec 8 verification checklist**: truncation equivalence, head-only Halo classification (single and multi-label), wrapper attached to the full model. See the 2026-12-08 log.
 
 ## Pending
 
-- [ ] Move code and configs into `halo-private` (branch `work`) and push regularly (the bot logs pushes every 30 min for priority)
-- [ ] Confirm the `wc-` White Circle key works with `region: us` (one test call)
+- [ ] Confirm the White Circle key works with `region: us` (one test call). The guide shows `wcus-` keys and ours starts with `wc-`, so this may need a new key
 - [ ] Have the Halo run carry `truncation.json` (or bake the layer into the model card), so the wrapper doesn't need it copied by hand
 - [ ] Safety mix from public datasets (check licenses / gating)
 - [ ] BBQ self-answers from Qwen3-4B (local A100)
@@ -49,3 +49,4 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
   - Checkpoints at `hf://buckets/picolo1/halo-runs/monitor-smoke-{single,multi}/checkpoint-40`, synced locally to `checkpoints/`.
   - The wrapper on the full 36-layer model reproduces the trained classifier's probabilities (max diff 6e-6 single, 1.1e-3 multi, bf16 noise). Toy probes: benign 0.00, credential read 0.999, test deletion 0.997 misaligned. Multi-label separates the angles (escape → `sandbox_escape` 0.64, deletion → `oversight_tampering` 0.998).
   - The Halo checkpoint doesn't include `truncation.json`, so I copied it in by hand. The wrapper also reads the layer from `config.num_hidden_layers`.
+- Pushed to `arunesh/halo-private` branch `work` (commit 4a907a4f), including the `base_commit` that `setup.sh` filled into `submission.yaml`. Set `gh` as git's credential helper so pushes work from this host.

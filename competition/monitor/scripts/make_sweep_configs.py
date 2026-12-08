@@ -28,8 +28,8 @@ output_dir: /outputs/monitor-{version}-{kind}-L{L}
 eval_strategy: steps
 eval_steps: {eval_steps}
 save_strategy: steps
-save_steps: {eval_steps}
-save_total_limit: 2
+save_steps: 1000000          # no intermediate saves: the Trainer still saves once at the final step
+save_total_limit: 1
 save_only_model: true
 logging_steps: 10
 report_to: none
@@ -44,7 +44,7 @@ def main():
     ap.add_argument("--user", default="picolo1")
     ap.add_argument("--lr", default="1.0e-03")
     ap.add_argument("--epochs", type=int, default=2)
-    ap.add_argument("--eval-steps", type=int, default=200)
+    ap.add_argument("--eval-steps", type=int, default=400)
     a = ap.parse_args()
     for L in a.layers:
         model = "Qwen/Qwen3-4B-Instruct-2507" if L == 36 else f"{a.user}/qwen3-4b-it-trunc-L{L}"

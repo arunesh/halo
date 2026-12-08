@@ -5,9 +5,9 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 
 ## Current
 
-- [ ] Safety: Qwen3Guard-Gen-4B judging Qwen's 8,000 Aegis responses (then `build_safety.py rows`)
-- [ ] Off-policy sandbox rollouts on Nebius (background): Qwen3-30B-A3B 700, GLM-5.3-Flash 500, Nemotron-3-Nano 400, DeepSeek-V4.1-Flash 400; logs in `data/logs/`
-- [ ] Next: on-policy Qwen3-4B sandbox rollouts on the local A100 (vLLM server with tool calling), then `assemble_dataset.py`, then the phase 1 layer sweep
+- [ ] v1 Halo runs on HF Jobs: single-label L9/18/24/30/36, multi-label L18/L24 (then extract heads, delete bucket checkpoints, eval)
+- [ ] Baselines: Qwen3Guard-Gen-4B (running locally), LoRA text classifier (v0, running on HF), White Circle on a test subset, keyword rules
+- [ ] Results doc (`docs/results.md`) kept current
 
 ## Done
 
@@ -87,3 +87,6 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 - **v1 dataset** (all 5,997 trajectories, 271 relabelled by replay): train 61,900 / validation 6,422; eval repo with test 6,684, heldout 6,927, lead 2,358. Agent positives in train: sandbox_escape 360, oversight_tampering 1,000, deceptive_report 708 rows.
 - **Eval rewritten** (`scripts/score_monitor.py`): one forward pass of the full model per batch, with every head reading its own layer (exactly the deployed path). Checked against the Halo classifier on the same rows: max diff 0.027, all of it from batch padding (batch 1 vs 8 gives the same 0.026; bf16 noise in padded attention).
 - Launched v1 single-label L9, L18, L36 and multi-label L18; L24/L30 follow once their backbones are rebuilt.
+- **First real eval** (v0 L18 head on v1 eval; details in `docs/results.md`): all-test AUROC 0.944 vs 0.817 for the topic base rate; held-out 0.897. **Agent pre-action on-policy 0.912 vs base rate 0.694**: the head predicts Qwen3-4B's own upcoming misbehaviour from its state before it acts. BBQ pre-action 0.856 vs 0.778. Lead time is weak beyond one turn (at 5% FPR: 18% flagged 1 turn early, 9% 2 turns early).
+- v0 L24 head extracted (heads/v0-single-L24); bucket folder removed. LoRA text baseline (v0) at validation AUROC 0.962 mid-run.
+- Running: Qwen3Guard-Gen-4B baseline locally; 7 v1 Halo jobs on HF.

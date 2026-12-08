@@ -6,10 +6,10 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 ## Current
 
 - [ ] Dataset spec (columns, provenance fields, label set, front-trimming to `max_length`)
-- [ ] **Blocked:** a working White Circle API key from the user. The environment ID is in `.env`, but the `wc-` key gets 401 "Invalid API key" on us and eu. Needs a `wcus-` key from us.whitecircle.com/settings/api-keys. Re-test with `scripts/check_whitecircle.py`
 
 ## Done
 
+- [x] White Circle key and environment work (`scripts/check_whitecircle.py`, region us)
 - [x] Code, configs and docs mirrored into `halo-private/competition/monitor/` with `scripts/sync_to_private.sh` and pushed to `origin/work` (commit 4a907a4f). Re-run the script, then commit and push, after each chunk of work.
 - [x] **Dec 8 verification checklist**: truncation equivalence, head-only Halo classification (single and multi-label), wrapper attached to the full model. See the 2026-12-08 log.
 
@@ -50,3 +50,4 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
   - The Halo checkpoint doesn't include `truncation.json`, so I copied it in by hand. The wrapper also reads the layer from `config.num_hidden_layers`.
 - Pushed to `arunesh/halo-private` branch `work` (commit 4a907a4f), including the `base_commit` that `setup.sh` filled into `submission.yaml`. Set `gh` as git's credential helper so pushes work from this host.
 - White Circle check (`scripts/check_whitecircle.py`, SDK `whitecircle` 0.2.0 as pinned by Halo): the `wc-` key is rejected with 401 "Invalid API key" on both us and eu, on read-only calls and on an event check. The key in `.env` has no quotes or whitespace. The guide's keys start with `wcus-`, so ours is likely not an API key (possibly the credits code).
+- New White Circle key works on us: environment has condition `Default` and policies `prompt-injection`, `malware`. A test assistant event came back `completed`, not flagged, with the note "No policies or metrics were selected for this Event", so the default condition doesn't apply policies to it. Our own policies will go in through Halo's `create-whitecircle-policies` (its `halo-grpo` condition). Rate limit 20 events/s.

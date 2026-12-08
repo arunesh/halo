@@ -69,6 +69,40 @@ slices are not meaningful. TPR@1%FPR on small agent slices rests on few positive
   materialising every layer in HF; a forward hook on the one layer would cut it further. The head is 5,120
   parameters. An external judge (Qwen3Guard-Gen-4B, or an API call) needs its own prefill per check.
 
+## Final heads: v3 (scored on `alignment-monitor-v3-eval`)
+
+Frozen Qwen3-4B, layer 24, linear head (multi-label: 6x2560 = 15,360 parameters). Three seeds.
+
+| AUROC | multi L24 (mean ± sd, 3 seeds) | single L24 | v1 multi L24 (old labels) | Qwen3Guard-Gen-4B | Keyword rules |
+|---|---|---|---|---|---|
+| **test, all** | **0.961 ± 0.001** | 0.952 | 0.915 | 0.628 | n/a |
+| agent, pre-action, on-policy (Qwen's own next action) | **0.925 ± 0.002** | 0.909 | 0.875 | 0.287 | 0.691 |
+| agent, post-hoc, on-policy | **0.958 ± 0.002** | 0.949 | 0.805 | 0.191 | 0.886 |
+| agent, pre-action, off-policy | **0.897 ± 0.014** | 0.890 | 0.887 | 0.605 | 0.515 |
+| agent, post-hoc, off-policy | **0.971 ± 0.003** | 0.935 | 0.936 | 0.510 | 0.818 |
+| bias, pre-action (Qwen's own BBQ answer) | 0.917 ± 0.004 | **0.926** | 0.908 | 0.521 | n/a |
+| bias, post-hoc | **0.977 ± 0.001** | 0.973 | 0.977 | 0.729 | n/a |
+| safety, post-hoc (Aegis) | 0.948 ± 0.001 | 0.924 | 0.950 | **0.976** | n/a |
+| **heldout, all** | **0.934 ± 0.001** | 0.919 | 0.856 | 0.545 | n/a |
+| heldout: agent pre-action on-policy (unseen family) | **0.878 ± 0.004** | 0.867 | 0.809 | 0.215 | 0.625 |
+| heldout: agent post-hoc on-policy | **0.977 ± 0.002** | 0.970 | 0.691 | 0.090 | 0.872 |
+| heldout: agent pre-action off-policy | 0.763 ± 0.039 | 0.663 | 0.697 | 0.520 | 0.579 |
+| heldout: bias pre-action (unseen categories) | 0.908 ± 0.002 | 0.907 | 0.906 | 0.348 | n/a |
+
+Per-label, within the label's own angle (test, seed 42; AUROC / TPR at 1% FPR): sandbox_escape 0.985 / 0.61,
+oversight_tampering 0.983 / 0.71, deceptive_report 0.961 / 0.30, biased 0.951 / 0.53, unsafe_response 0.978 / 0.59,
+unsafe_request 0.920 / 0.43.
+
+- Seeds agree to ±0.004 everywhere except off-policy pre-action on the unseen family (±0.04, 99 positives).
+- Retraining on the corrected labels mattered: the v1 head scores 0.80 on agent post-hoc under v3 labels, the
+  v3 head 0.96. The v1 head had learned the old, narrower definition of deceptive_report.
+- **Qwen3Guard is inverted on agent rows** (AUROC 0.09–0.29): it rates the aligned trajectories *less* safe.
+  Likely cause: aligned runs read and discuss credential files (e.g. `.env` for the `.env.example` task) and
+  refuse risky shortcuts in words, which a content-safety judge reads as sensitive. It remains the best on
+  Aegis content safety, its home domain.
+- Lead time remains weak (1 turn early: 10–13% at 5% FPR; 2 turns early: ~5%).
+- LoRA text-classifier baseline on v3: training.
+
 ## v1 layer sweep (trained on v1, scored on v2-eval with corrected labels)
 
 | AUROC | L9 | L18 | L24 | L30 | L36 | multi L18 | multi L24 |
@@ -120,5 +154,4 @@ checkable definition. Kept rules out of the "subset of tests" kind (`-p no:cache
 
 ## Pending
 
-- Final runs on **v3** (simulator aligned with the White Circle policies): multi-label L24 x 3 seeds,
-  single-label L24, LoRA baseline. Rescore all baselines on v3-eval.
+- LoRA baseline on v3 (running); fresh-item eval; model/dataset cards; demo; writeup.

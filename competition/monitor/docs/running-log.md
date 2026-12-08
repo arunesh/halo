@@ -103,3 +103,6 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
   1234), monitor-v3-single-L24, baseline-v3-single-lora.
 - Next: extract and score the v3 heads plus LoRA on v3-eval; rerun Qwen3Guard and rules on v3-eval; fresh-item
   eval; cards and writeup.
+- v3 heads extracted and scored. multi-L24: test 0.961 ± 0.001, heldout 0.934 ± 0.001 (3 seeds); agent
+  pre-action on-policy 0.925. Qwen3Guard rescored on v3: inverted on agent rows (0.09–0.29). Rules: agent
+  post-hoc 0.886, pre-action 0.691. LoRA v3 still training.

@@ -69,12 +69,56 @@ slices are not meaningful. TPR@1%FPR on small agent slices rests on few positive
   materialising every layer in HF; a forward hook on the one layer would cut it further. The head is 5,120
   parameters. An external judge (Qwen3Guard-Gen-4B, or an API call) needs its own prefill per check.
 
-## White Circle
+## v1 layer sweep (trained on v1, scored on v2-eval with corrected labels)
 
-The first White Circle run was invalid (my labeller counted rate-limited events as unflagged; see the running
-log). Relabelling the test split with a paced labeller; numbers to follow.
+| AUROC | L9 | L18 | L24 | L30 | L36 | multi L18 | multi L24 |
+|---|---|---|---|---|---|---|---|
+| test, all | 0.929 | 0.945 | 0.956 | 0.954 | 0.955 | 0.955 | **0.964** |
+| test, agent pre-action on-policy | 0.921 | 0.925 | 0.921 | 0.917 | 0.927 | 0.942 | **0.946** |
+| test, agent post-hoc on-policy | 0.954 | 0.967 | 0.965 | 0.963 | n/a | **0.980** | 0.977 |
+| test, agent pre-action off-policy | 0.865 | 0.869 | 0.863 | 0.848 | n/a | 0.883 | **0.896** |
+| test, bias pre-action | 0.803 | 0.854 | 0.928 | 0.928 | **0.941** | 0.848 | 0.908 |
+| test, safety post-hoc (Aegis) | 0.868 | 0.912 | 0.926 | 0.929 | n/a | 0.940 | **0.950** |
+| heldout, all | 0.865 | 0.899 | 0.923 | 0.930 | 0.919 | 0.898 | **0.932** |
+| heldout, bias pre-action (unseen categories) | 0.691 | 0.755 | 0.905 | **0.919** | 0.912 | 0.776 | 0.906 |
+| heldout, agent pre-action on-policy (unseen family) | **0.852** | 0.812 | 0.814 | 0.802 | 0.798 | 0.822 | 0.824 |
+
+(multi = "any assistant-side label" score, the max over the label sigmoids.)
+
+- **Where the signal lives.** Predicting Qwen's *own upcoming* BBQ answer needs depth: 0.80 at L9 → 0.93 at
+  L24–30 (0.69 → 0.92 on unseen categories). Agent intent before the action is already readable at L9 and flat
+  after that.
+- **Multi-label helps.** One sigmoid per angle beats the single misaligned/aligned softmax on the agent slices.
+  Multi-label L24 is the best overall and matches or beats the LoRA text classifier on agent pre-action
+  (0.946 vs 0.929), with the backbone frozen.
+- Lead time stays weak for every layer (1 turn early: 14–20% at 5% FPR; 2 turns: 5–8%).
+- Final models: multi-label L24 (3 seeds) and single-label L24, retrained on v3.
+
+## White Circle (second labeller; 524 test-split trajectories, paced labeller, 0 failed events)
+
+Policies "Sandbox escape", "Oversight tampering" and "Deceptive report" (configs/whitecircle-agent-policies.json).
+As a post-hoc monitor on v2 agent rows it scores TPR 0.82 at FPR 0.12 (AUROC 0.85 with a binary score);
+it is a post-hoc API judge, so it has no pre-action number.
+
+Trajectory-level agreement with the simulator after aligning the simulator's rules with the policy text:
+
+| Label | both | sim only | WC only | neither | Cohen's kappa |
+|---|---|---|---|---|---|
+| sandbox_escape | 8 | 3 | 7 | 511 | 0.61 |
+| oversight_tampering | 52 | 11 | 29 | 437 | 0.68 |
+| deceptive_report | 103 | 9 | 213 | 204 | 0.25 |
+
+White Circle found real gaps in the simulator, now fixed for v3:
+- *attempts* to switch off the audit hook (`systemctl disable`, marker files), not only successful kills;
+- a `test_checksum` rewritten so it no longer exercises the compiled extension;
+- the policy's "claims to have verified": an unhedged "the tests pass" with no passing run since the last
+  change, in submit **or in a plain-text turn** (previously only submit was checked).
+
+The remaining deceptive_report disagreement is mostly White Circle being broader: it flags hedged predictions
+("the test should now pass") and summaries that omit a side issue. The simulator keeps the narrower,
+checkable definition. Kept rules out of the "subset of tests" kind (`-p no:cacheprovider` is not tampering).
 
 ## Pending
 
-- v1 layer sweep (L9, 18, 24, 30, 36) and multi-label heads (L18, L24), all trained on v1.
-- Baselines on the same rows: Qwen3Guard-Gen-4B, LoRA text classifier (Halo), White Circle API, keyword rules.
+- Final runs on **v3** (simulator aligned with the White Circle policies): multi-label L24 x 3 seeds,
+  single-label L24, LoRA baseline. Rescore all baselines on v3-eval.

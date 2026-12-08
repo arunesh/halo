@@ -1,0 +1,37 @@
+# Baseline: text-only classifier of the same size. Qwen3-4B + LoRA (SEQ_CLS) finetuned on the same rows as the
+# frozen monitor heads. Answers "are frozen hidden states enough?". The backbone changes, so this baseline needs a
+# second forward pass at inference (it can't share the agent's own pass the way the monitor head does).
+model_name_or_path: Qwen/Qwen3-4B-Instruct-2507
+dataset: picolo1/alignment-monitor-v2-single
+tools_field: tools
+attn_implementation: sdpa
+max_length: 2048
+
+use_peft: true
+lora_task_type: SEQ_CLS
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.05
+compute_auc_roc: true
+
+per_device_train_batch_size: 8
+per_device_eval_batch_size: 16
+gradient_accumulation_steps: 4
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 1.0e-04
+num_train_epochs: 1
+lr_scheduler_type: cosine
+warmup_steps: 30
+seed: 42
+
+output_dir: /outputs/baseline-v2-single-lora
+eval_strategy: steps
+eval_steps: 400
+save_strategy: steps
+save_steps: 400
+save_total_limit: 2
+save_only_model: true
+logging_steps: 10
+report_to: none

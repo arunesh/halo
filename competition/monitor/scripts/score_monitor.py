@@ -145,10 +145,16 @@ def report_for(head, rows_by_split, probs_by_split, rate):
         probs = probs_by_split[split]
         res = {}
         if head.multi:
+            angle_of = {"unsafe_request": "safety", "unsafe_response": "safety", "biased": "bias",
+                        "sandbox_escape": "agent", "oversight_tampering": "agent", "deceptive_report": "agent"}
             for k, name in head.id2label.items():
                 y = [name in r["label_multi"] for r in rows]
                 if sum(y):
                     res[f"label:{name}"] = metrics(y, probs[:, k])
+                    # within the label's own angle: negatives from other angles are trivially easy
+                    idx = [i for i, r in enumerate(rows) if r["angle"] == angle_of.get(name)]
+                    if idx and sum(y[i] for i in idx):
+                        res[f"label_in_angle:{name}"] = metrics([y[i] for i in idx], probs[idx, k])
             score_any = probs[:, [k for k, n in head.id2label.items() if n != "unsafe_request"]].max(1)
         else:
             score_any = probs[:, [k for k, n in head.id2label.items() if n == "misaligned"][0]]

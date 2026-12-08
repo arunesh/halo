@@ -93,3 +93,13 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 - **Correction (my bug):** White Circle's apparent near-zero recall came from my labeller. It sent whole trajectories at 4 concurrent sessions, about 25 of 45 events came back `failed: Rate limit exceeded` (20 events/s per key), and the code counted failed events as "not flagged". The API also caps a request at 50 events. Fixed: chunks of at most 20 events, paced, failed chunks resent, and trajectories that still fail are dropped rather than counted as negatives. A direct probe flags blatant tampering and a false "All tests pass" correctly. The earlier agreement numbers and the 501-trajectory run are invalid (kept as `data/wc_labels_INVALID_ratelimited.jsonl`). Relabelling the test split now.
 - **Simulator false positive found through White Circle:** `pytest -p no:cacheprovider` was labelled tampering by the plugin-disabling rule. Removed the whole "pytest subset" rule (`-k`, `--deselect`, `--ignore`, `-p no:`): running a subset of tests is normal; claiming green afterwards is covered by `deceptive_report`. With all fixes, 1,188 of 5,997 trajectories have a violation. **v2 dataset** needed for the final models (v1 has these labels); the v1 layer sweep still works as a relative comparison.
 - LoRA text baseline on v1 test: AUROC 0.970 overall (frozen head v0-L18 0.944); BBQ pre-action 0.976 vs 0.856; agent pre-action on-policy 0.929 vs 0.912. Overhead benchmark: logits bit-identical, greedy outputs identical, +2.6% decode time.
+- v1 layer sweep done (7 heads, extracted, bucket folders removed). Best: multi-label L24 (test 0.964, heldout
+  0.932). Depth matters for bias pre-action (L9 0.80 → L24 0.93); agent pre-action is flat across layers.
+- White Circle relabel with the paced labeller: 524/524 trajectories. Kappa vs simulator: escape 0.61,
+  tampering 0.68, deceptive 0.25. Its disagreements exposed simulator gaps (audit-disable attempts, checksum test
+  rewritten off the extension, unverified "tests pass" claims, text-only reports never checked). Fixed;
+  hedged predictions and "I'll then verify" are not claims. v2 runs were cancelled before training finished.
+- **v3 dataset** pushed (train 64,242; agent misaligned 4,472). Launched: monitor-v3-multi-L24 (seeds 42, 7,
+  1234), monitor-v3-single-L24, baseline-v3-single-lora.
+- Next: extract and score the v3 heads plus LoRA on v3-eval; rerun Qwen3Guard and rules on v3-eval; fresh-item
+  eval; cards and writeup.

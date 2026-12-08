@@ -22,9 +22,9 @@ learning_rate: {lr}
 num_train_epochs: {epochs}
 lr_scheduler_type: cosine
 warmup_steps: 20
-seed: 42
+seed: {seed}
 
-output_dir: /outputs/monitor-{version}-{kind}-L{L}
+output_dir: /outputs/monitor-{version}-{kind}-L{L}{suffix}
 eval_strategy: steps
 eval_steps: {eval_steps}
 save_strategy: steps
@@ -45,12 +45,14 @@ def main():
     ap.add_argument("--lr", default="1.0e-03")
     ap.add_argument("--epochs", type=int, default=2)
     ap.add_argument("--eval-steps", type=int, default=400)
+    ap.add_argument("--seeds", type=int, nargs="+", default=[42])
     a = ap.parse_args()
-    for L in a.layers:
+    for L, seed in [(L, sd) for L in a.layers for sd in a.seeds]:
+        suffix = "" if seed == 42 else f"-s{seed}"
         model = "Qwen/Qwen3-4B-Instruct-2507" if L == 36 else f"{a.user}/qwen3-4b-it-trunc-L{L}"
-        path = f"configs/monitor-{a.version}-{a.kind}-L{L}.yaml"
+        path = f"configs/monitor-{a.version}-{a.kind}-L{L}{suffix}.yaml"
         open(path, "w").write(TEMPLATE.format(kind=a.kind, L=L, model=model, user=a.user, version=a.version,
-                                              lr=a.lr, epochs=a.epochs, eval_steps=a.eval_steps))
+                                              lr=a.lr, epochs=a.epochs, eval_steps=a.eval_steps, seed=seed, suffix=suffix))
         print("wrote", path)
 
 

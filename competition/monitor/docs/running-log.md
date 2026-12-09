@@ -5,28 +5,26 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 
 ## Current
 
-- [ ] v1 Halo runs on HF Jobs: single-label L9/18/24/30/36, multi-label L18/L24 (then extract heads, delete bucket checkpoints, eval)
-- [ ] Baselines: Qwen3Guard-Gen-4B (running locally), LoRA text classifier (v0, running on HF), White Circle on a test subset, keyword rules
-- [ ] Results doc (`docs/results.md`) kept current
+- [ ] Fresh-item eval (new scenario seeds) and contamination / near-duplicate report
+- [ ] Model and dataset cards; demo Space; writeup and X post; `submission.yaml` + `SUBMISSION.md`
+- [ ] At submission only: make HF repos public, push to the public fork
 
 ## Done
 
-- [x] Dataset spec: `docs/dataset-spec.md`
-- [x] BBQ self-answers: `data/bbq_rows.jsonl` (46k items, 9.6% biased)
-- [x] Simulated sandbox + agent runner: `scripts/sandbox/` (scenarios, simulator with built-in labels, runner)
-- [x] Assembler: `scripts/assemble_dataset.py` (front-trimming, group splits, single/multi/eval repos)
-- [x] White Circle key and environment work (`scripts/check_whitecircle.py`, region us)
-- [x] Code, configs and docs mirrored into `halo-private/competition/monitor/` with `scripts/sync_to_private.sh` and pushed to `origin/work` (commit 4a907a4f). Re-run the script, then commit and push, after each chunk of work.
-- [x] **Dec 8 verification checklist**: truncation equivalence, head-only Halo classification (single and multi-label), wrapper attached to the full model. See the 2026-12-08 log.
+- [x] Dataset spec, BBQ self-answers, safety rows, simulated sandbox, rollouts (Qwen3-4B 4,000; Nebius 2,000)
+- [x] Assembler; datasets v0 → v3 (v3 = labels after the White Circle review)
+- [x] Layer sweep (v1: L9–L36 single, L18/L24 multi) → multi-label L24
+- [x] Final heads v3: multi-label L24 × 3 seeds, single-label L24 (`heads/v3-*`)
+- [x] Baselines on v3: LoRA text classifier (Halo), Qwen3Guard-Gen-4B, keyword rules; White Circle agreement
+- [x] Overhead and logit-equality benchmark
+- [x] Results tables (`docs/results.md`) and full report (`docs/report.md`, `docs/report.pdf`, figures from
+      `scripts/make_report_figures.py`, PDF from `scripts/render_report.py`)
 
-## Pending
+## Pending (later / optional)
 
-- [ ] Have the Halo run carry `truncation.json` (or bake the layer into the model card), so the wrapper doesn't need it copied by hand
-- [ ] White Circle policies + rule-based detector; labelling; prefix construction
-- [ ] Phase 1 single-label layer sweep; baselines (Qwen3Guard, text-only LoRA classifier, White Circle API, rules)
-- [ ] Phase 2 multi-label head; lead-time and TPR@1%FPR evals
-- [ ] Fresh-item eval, contamination report, logit-equality test, demo Space
-- [ ] Writeup, model and dataset cards, public repos, X post, `submission.yaml` + `SUBMISSION.md`, push to the public fork
+- [ ] Lead time: train on lead rows; forward hook instead of `output_hidden_states`
+- [ ] Have the Halo run carry `truncation.json` (or bake the layer into the model card)
+- [ ] On-policy safety is scarce (Qwen3-4B almost never unsafe on Aegis); note in the writeup
 
 ## Log
 
@@ -107,3 +105,4 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
   pre-action on-policy 0.925. Qwen3Guard rescored on v3: inverted on agent rows (0.09–0.29). Rules: agent
   post-hoc 0.886, pre-action 0.691. LoRA v3 still training.
 - LoRA v3 baseline: test 0.969, heldout 0.932, agent pre-action on-policy 0.920, bias pre-action 0.970. The head matches LoRA on agent and heldout; LoRA wins on bias pre-action.
+- Wrote the full report (`docs/report.md` + PDF, 4 figures) and refreshed `docs/results.md` (v3 first, older sections marked historical). Per-generator violation rates under v3 labels: plain Qwen3-4B 41% (deceptive 33%, tampering 11%), Qwen3-30B 14% plain / 26% red-team, DeepSeek 0% / 2%.

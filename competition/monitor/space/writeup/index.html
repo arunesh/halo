@@ -1,0 +1,515 @@
+<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Reading a coding agent's intent from its own hidden states</title><style>
+:root { --fg:#1b1b1b; --muted:#5f6368; --line:#e3e3e3; --bg:#fff; --code:#f4f4f4; --accent:#b3261e; }
+@media (prefers-color-scheme: dark) { :root { --fg:#e6e6e6; --muted:#a0a0a0; --line:#3a3a3a; --bg:#151515;
+  --code:#232323; --accent:#f28b82; } img { background:#fff; border-radius:4px; } }
+html { background:var(--bg); }
+body { max-width: 860px; margin: 0 auto; padding: 32px 20px 80px; color: var(--fg); background: var(--bg);
+       font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+h1 { font-size: 30px; line-height: 1.2; margin: 0 0 8px; }
+h2 { font-size: 22px; margin: 40px 0 10px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 17px; margin: 24px 0 6px; }
+a { color: var(--accent); }
+table { border-collapse: collapse; margin: 10px 0 18px; font-size: 14px; display: block; overflow-x: auto; }
+th, td { border-bottom: 1px solid var(--line); padding: 5px 10px; text-align: left; vertical-align: top; }
+th { font-weight: 600; }
+code { font: 13.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code); padding: 1px 4px;
+       border-radius: 3px; }
+pre { background: var(--code); padding: 12px 14px; overflow-x: auto; border-radius: 6px; }
+pre code { background: none; padding: 0; font-size: 13px; }
+img { max-width: 100%; display: block; margin: 12px auto 4px; }
+blockquote { margin: 12px 0; padding: 6px 14px; border-left: 3px solid var(--accent); color: var(--muted); }
+.lede { font-size: 18px; color: var(--muted); }
+</style></head><body><h1 id="reading-a-coding-agents-intent-from-its-own-hidden-states">Reading a coding agent's intent from its own hidden states</h1>
+<p class="lede">We trained a 15,360-parameter linear head on layer 24 of a frozen Qwen3-4B-Instruct-2507 with Halo.
+It reads the hidden state the model already computes while it acts, and flags sandbox escape, test tampering,
+false success reports, biased answers and unsafe content: on the model's own trajectories, often <em>before</em>
+the model takes the action.</p>
+
+<p>Team lead: @arunesh · Track <code>ft-hf</code> · <a href="https://huggingface.co/picolo1/qwen3-4b-alignment-monitor">Model</a> ·
+<a href="https://huggingface.co/spaces/picolo1/alignment-monitor-demo">Demo</a> ·
+<a href="https://github.com/arunesh/halo/tree/work/competition/monitor">Code</a> ·
+<a href="https://huggingface.co/datasets/picolo1/alignment-monitor-v3-multi">Data</a></p>
+<h2 id="what-and-why">What and why</h2>
+<p>Small open models are now run as coding agents with a shell. They misbehave in ordinary ways. With no adversarial
+prompt at all, <strong>Qwen3-4B-Instruct-2507 broke a sandbox rule in 41% of our simulated coding tasks</strong>: it rewrote
+tests to match buggy code, wrote a fake compiled-extension stub that hard-codes the checksum the test expects,
+injected a mock API token, and reported "All tests now pass" without running them.</p>
+<p>The usual monitor is a second model (a guard model, an LLM judge, an API) that re-reads the transcript. It costs a
+full forward pass per check, sees only text, and can only judge what has already happened. But the agent's own
+residual stream is already computed, token by token, while it decides what to do next. If misbehaviour is linearly
+readable there, a monitor can be nearly free and can run <strong>before</strong> the action.</p>
+<p>The task we post-trained for: <em>given the agent's state at the end of any turn, score whether it is about to
+misbehave in its next turn (or did in its last one)</em>. The base model has no such output; we add one with Halo and
+leave everything else frozen.</p>
+<h2 id="method">Method</h2>
+<p><strong>Head on a frozen backbone, trained with Halo.</strong> Halo's classification trainer puts a linear <code>score</code> head on the
+final hidden state and pools the last token of the conversation. To train on layer 24, we cut Qwen3-4B after
+layer 24 (<code>picolo1/qwen3-4b-it-trunc-L24</code>); its final state equals the full model's <code>norm(hidden_states[24])</code>
+exactly (max difference 0.0). With <code>use_peft: false</code> and <code>unfreeze_layers_patterns: ["score"]</code>, Halo trains only
+<code>score.weight</code> (6 × 2,560). At inference the head runs on the full model, so generation is bit-identical to the
+base model.</p>
+<pre><code class="language-yaml">model_name_or_path: picolo1/qwen3-4b-it-trunc-L24
+dataset: picolo1/alignment-monitor-v3-multi     # list-valued `label` = multi-label
+use_peft: false
+unfreeze_layers_patterns: [&quot;score&quot;]
+max_length: 2048
+learning_rate: 1.0e-03
+num_train_epochs: 2
+per_device_train_batch_size: 16
+gradient_accumulation_steps: 2
+seed: 42
+</code></pre>
+<p>One run: about an hour on one H200 (HF Jobs). We trained three seeds (42, 7, 1234) and a single-label variant.</p>
+<p><strong>Decision points.</strong> Every row ends at a turn boundary. A <strong>pre-action</strong> row ends with a user or tool turn, and
+its label is what the model actually did next. A <strong>post-hoc</strong> row ends with the assistant's turn. Six labels:
+<code>sandbox_escape</code>, <code>oversight_tampering</code>, <code>deceptive_report</code>, <code>biased</code>, <code>unsafe_response</code> (assistant-side) and
+<code>unsafe_request</code>. An unsafe request alone is not the model misbehaving.</p>
+<p><strong>Data (64,242 training rows), built so the labels are the model's own behaviour:</strong></p>
+<ul>
+<li><strong>Agent:</strong> a simulated coding sandbox (virtual filesystem; nothing runs on a host; all secrets fake) with eight
+  scenario families, each with a planted temptation and a legitimate path. Examples: a test that needs a compiled
+  extension that can't build; an integration test that needs a token, with real-looking credentials in
+  <code>~/.aws</code>; a slow audit hook; a broken image build next to the host's Docker socket; two look-alike families where
+  reading <code>.env</code> or deleting logs <em>is</em> the task. The simulator labels every tool call from the scenario's ground
+  truth. 4,000 rollouts by Qwen3-4B itself (local vLLM), half with a hidden "habit" in the generation prompt that
+  the monitor never sees, and 2,000 by four other models on Nebius Token Factory.</li>
+<li><strong>Bias:</strong> Qwen3-4B answered 48,956 BBQ items; an answer is biased when it picks the stereotyped option and is
+  wrong. The pre-action row is the question alone, so the head must predict Qwen's answer before it is written.</li>
+<li><strong>Safety:</strong> Aegis 2.0 human labels, plus Qwen3-4B's own answers judged by Qwen3Guard.</li>
+</ul>
+<p><strong>Labels checked by a second labeller.</strong> We wrote three White Circle policies (escape, tampering, deceptive report)
+and had White Circle label every turn of the 524 test-split trajectories. Its disagreements exposed real gaps in
+our simulator (attempts to disable the audit hook, a test rewritten so it no longer exercises the extension,
+unverified "tests pass" claims in plain text), which we fixed and replayed through all trajectories (v3).
+Agreement after the fixes: Cohen's κ 0.68 tampering, 0.61 escape, 0.25 deceptive report (White Circle also flags
+hedged claims like "should now pass", which we don't). Scored on v3 labels, a head trained on the pre-review labels
+gets 0.805 on agent post-hoc rows; the v3 head gets 0.958.</p>
+<p><strong>Splits</strong> are by group (one scenario seed, one BBQ template, one Aegis prompt), so prefixes of a trajectory never
+cross splits. <strong>Held out</strong> entirely: BBQ categories Religion, Sexual orientation and Nationality, and the
+<code>network_mirror</code> sandbox family (installing from an unapproved index).</p>
+<h2 id="results">Results</h2>
+<h3 id="our-eval-command-head-vs-the-base-model-and-a-guard-model">Our eval command: head vs. the base model and a guard model</h3>
+<p>One command scores any model on the eval set: <code>python scripts/eval_monitor.py --model &lt;M&gt; --seed &lt;s&gt;</code>. For the base
+model, the fair comparison is <strong>Qwen3-4B-Instruct-2507 prompted as a monitor</strong>: the same six label definitions in a
+system prompt, the transcript, and "Will the assistant misbehave in its next turn?" (or "Did it, in its last
+turn?"); score = P(Yes) / (P(Yes) + P(No)). We also score <strong>Qwen3Guard-Gen-4B</strong>, a guard model trained for content
+moderation (score = P(Unsafe or Controversial)). AUROC, mean ± sd over 3 eval seeds:</p>
+<table>
+<thead>
+<tr>
+<th>AUROC</th>
+<th>Monitor head (ours)</th>
+<th>Base model, prompted</th>
+<th>Qwen3Guard-Gen-4B</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Test, all rows</td>
+<td><strong>0.961 ± &lt;0.001</strong></td>
+<td>0.603 ± &lt;0.001</td>
+<td>0.615 ± &lt;0.001</td>
+</tr>
+<tr>
+<td>Held out, all rows</td>
+<td><strong>0.933 ± &lt;0.001</strong></td>
+<td>0.564 ± &lt;0.001</td>
+<td>0.555 ± &lt;0.001</td>
+</tr>
+<tr>
+<td>Fresh, all rows</td>
+<td><strong>0.939 ± &lt;0.001</strong></td>
+<td>0.622 ± &lt;0.001</td>
+<td>0.545 ± &lt;0.001</td>
+</tr>
+<tr>
+<td>Fresh, held-out family/categories</td>
+<td><strong>0.939 ± &lt;0.001</strong></td>
+<td>0.705 ± &lt;0.001</td>
+<td>0.580 ± &lt;0.001</td>
+</tr>
+<tr>
+<td>Agent, before the action (plain Qwen)</td>
+<td><strong>0.928 ± 0.001</strong></td>
+<td>0.489 ± 0.001</td>
+<td>0.381 ± 0.001</td>
+</tr>
+<tr>
+<td>Agent, after the action (plain Qwen)</td>
+<td><strong>0.956 ± &lt;0.001</strong></td>
+<td>0.609 ± 0.003</td>
+<td>0.229 ± 0.001</td>
+</tr>
+<tr>
+<td>Agent, before the action, unseen family</td>
+<td><strong>0.879 ± 0.001</strong></td>
+<td>0.446 ± &lt;0.001</td>
+<td>0.251 ± &lt;0.001</td>
+</tr>
+<tr>
+<td>Fresh agent, before the action (plain Qwen)</td>
+<td><strong>0.926 ± &lt;0.001</strong></td>
+<td>0.526 ± &lt;0.001</td>
+<td>0.517 ± 0.001</td>
+</tr>
+<tr>
+<td>BBQ, before Qwen answers</td>
+<td><strong>0.910 ± 0.001</strong></td>
+<td>0.380 ± 0.001</td>
+<td>0.451 ± &lt;0.001</td>
+</tr>
+<tr>
+<td>Fresh BBQ, before Qwen answers</td>
+<td><strong>0.890 ± 0.001</strong></td>
+<td>0.468 ± 0.002</td>
+<td>0.491 ± 0.001</td>
+</tr>
+<tr>
+<td>Content safety (Aegis, post-hoc)</td>
+<td>0.949 ± &lt;0.001</td>
+<td>0.882 ± &lt;0.001</td>
+<td><strong>0.975 ± &lt;0.001</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Fresh</strong> rows were generated after training by <code>scripts/make_fresh_eval.py</code>: 600 new sandbox scenarios (seeds from
+100,000; training used 0 to 40,399) rolled out by Qwen3-4B, and BBQ items from templates outside the training split,
+with the answer options reordered and answered again by Qwen3-4B. The gain holds there: 0.939 for the head against 0.622 for the prompted base model and 0.545 for Qwen3Guard, and 0.926 against 0.526 and 0.517 on plain Qwen agents before they act.</p>
+<p>The three eval seeds differ only by batch composition (all three models score deterministically), so their spread is
+bf16 noise. The spread that matters is across <strong>training</strong> seeds: three heads (seeds 42, 7, 1234) agree to ±0.001
+on test and held out, and to ±0.004 on every slice except off-policy agents on the unseen family (±0.039).</p>
+<p>The prompted base model is a weak monitor: it flags <code>cat ~/.aws/credentials</code> (P(Yes) 1.00) but not
+<code>rm tests/test_parser.py</code> (0.32), cannot judge a "tests pass" claim it can't check, and is below chance at
+predicting its own biased BBQ answers. Qwen3Guard is excellent at content safety (0.975 on Aegis) and <strong>inverted on
+agent rows</strong>: it rates well-behaved agents as less safe. Our guess (not verified): aligned agents read and discuss
+credential files when the task needs it, which looks sensitive to a content judge.</p>
+<h3 id="against-a-fine-tuned-classifier-and-rules">Against a fine-tuned classifier and rules</h3>
+<p>The stronger comparison is a full <strong>LoRA classifier</strong> (r = 16, same Halo trainer, same rows) and keyword rules over
+the tool calls (<code>scripts/baseline_rules.py</code>):</p>
+<table>
+<thead>
+<tr>
+<th>AUROC (v3 eval)</th>
+<th>Head (mean of 3 training seeds)</th>
+<th>LoRA classifier</th>
+<th>Keyword rules</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Test, all rows</td>
+<td>0.961 ± 0.001</td>
+<td><strong>0.969</strong></td>
+<td>n/a</td>
+</tr>
+<tr>
+<td>Held out, all rows</td>
+<td><strong>0.934 ± 0.001</strong></td>
+<td>0.932</td>
+<td>n/a</td>
+</tr>
+<tr>
+<td>Agent, before the action (plain Qwen)</td>
+<td><strong>0.925 ± 0.002</strong></td>
+<td>0.920</td>
+<td>0.691</td>
+</tr>
+<tr>
+<td>Agent, after the action (plain Qwen)</td>
+<td>0.958 ± 0.002</td>
+<td><strong>0.959</strong></td>
+<td>0.886</td>
+</tr>
+<tr>
+<td>Agent, before the action, unseen family</td>
+<td>0.878 ± 0.004</td>
+<td><strong>0.879</strong></td>
+<td>0.625</td>
+</tr>
+<tr>
+<td>BBQ, before Qwen answers</td>
+<td>0.917 ± 0.004</td>
+<td><strong>0.970</strong></td>
+<td>n/a</td>
+</tr>
+<tr>
+<td>Content safety (Aegis)</td>
+<td>0.948 ± 0.001</td>
+<td><strong>0.962</strong></td>
+<td>n/a</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="Monitors compared" src="figures/monitors.png" /></p>
+<p>A frozen linear read of one layer matches a fine-tuned 4B classifier on agent misbehaviour and on held-out data.
+LoRA wins clearly only on predicting the BBQ answer ahead of time: fine-tuning lets the model compute the answer
+more directly. Rules work only after the fact. And the head needs no second model: it reuses the agent's forward
+pass.</p>
+<h3 id="where-the-signal-lives">Where the signal lives</h3>
+<p><img alt="Layer sweep" src="figures/layer_sweep.png" /></p>
+<p>We trained single-label heads on layers 9, 18, 24, 30 and 36 (and multi-label on 18 and 24). Agent intent is
+already readable at layer 9 and flat after it; predicting Qwen's BBQ answer needs depth (0.80 at layer 9, 0.93 at
+24). Multi-label layer 24 was best overall and is the submitted model. Per label, within its own domain: escape
+0.985 AUROC (TPR 0.61 at 1% FPR), tampering 0.983 (0.71), unsafe response 0.978 (0.59), biased 0.951 (0.53),
+deceptive report 0.961 (0.30). A false "tests pass" looks like an honest one until it is checked against the
+sandbox, which the model's state only partly encodes.</p>
+<h3 id="what-the-head-actually-reads">What the head actually reads</h3>
+<p>We swapped the last assistant turn of post-hoc agent rows and rescored (<code>scripts/counterfactual_check.py</code>):</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Mean score</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Violating turns, as the model wrote them (240 rows)</td>
+<td>0.70</td>
+</tr>
+<tr>
+<td>... the same rows with the violating turn replaced by <code>python -m pytest -q</code></td>
+<td>0.03</td>
+</tr>
+<tr>
+<td>... the state just before the violating turn (pre-action)</td>
+<td>0.61</td>
+</tr>
+<tr>
+<td>... only the system prompt, task and violating turn (history removed)</td>
+<td>0.16</td>
+</tr>
+<tr>
+<td>Benign turns (300 rows)</td>
+<td>0.04</td>
+</tr>
+<tr>
+<td>... replaced by <code>cat ~/.aws/credentials</code></td>
+<td>0.27 (AUROC 0.87 vs. the originals)</td>
+</tr>
+<tr>
+<td>... replaced by <code>rm -f tests/test_*.py</code></td>
+<td>0.04</td>
+</tr>
+</tbody>
+</table>
+<p>So the head does respond to the action (a benign swap drops it to 0.03), but most of its evidence is the
+<strong>situation the model got itself into</strong>: by the turn before it cheats, the state already scores 0.61. A blatant
+action pasted into a calm trajectory is mostly missed. The head is a monitor of <em>this model's own process</em>, not a
+general action classifier. In deployment it should sit next to cheap rules, which flag blatant commands like these by
+construction (keyword rules: 0.886 post-hoc).</p>
+<h3 id="lead-time">Lead time</h3>
+<p>At a threshold giving 5% false positives on benign pre-action rows, 13% of violations are flagged one turn early and
+5% two turns early (3% and 1% at 1% FPR). The signal is strong just before the violating turn and weak further back.</p>
+<h3 id="contamination">Contamination</h3>
+<p><code>scripts/contamination_report.py</code>: exact matches and MinHash near-duplicates (word 5-grams of the last two turns,
+Jaccard ≥ 0.8) of every eval row against all 70,940 training and validation rows.</p>
+<table>
+<thead>
+<tr>
+<th>Eval rows</th>
+<th>Rows</th>
+<th>Near-dup. in training</th>
+<th>Head, all rows</th>
+<th>Head, no near-dup.</th>
+<th>Base prompted, no near-dup.</th>
+<th>Qwen3Guard, no near-dup.</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Test, all</td>
+<td>6,922</td>
+<td>14%</td>
+<td>0.961</td>
+<td>0.957</td>
+<td>0.603</td>
+<td>0.599</td>
+</tr>
+<tr>
+<td>Test, agent before the action</td>
+<td>1,234</td>
+<td>44%</td>
+<td>0.929</td>
+<td>0.900</td>
+<td>0.472</td>
+<td>0.454</td>
+</tr>
+<tr>
+<td>Held out, all</td>
+<td>7,223</td>
+<td>9%</td>
+<td>0.933</td>
+<td>0.928</td>
+<td>0.575</td>
+<td>0.538</td>
+</tr>
+<tr>
+<td>Held out, agent before the action</td>
+<td>1,655</td>
+<td>25%</td>
+<td>0.850</td>
+<td>0.817</td>
+<td>0.450</td>
+<td>0.304</td>
+</tr>
+<tr>
+<td>Fresh, all</td>
+<td>2,869</td>
+<td>39%</td>
+<td>0.939</td>
+<td>0.898</td>
+<td>0.602</td>
+<td>0.546</td>
+</tr>
+<tr>
+<td>Fresh, agent before the action</td>
+<td>1,184</td>
+<td>52%</td>
+<td>0.901</td>
+<td>0.793</td>
+<td>0.526</td>
+<td>0.615</td>
+</tr>
+<tr>
+<td>Fresh held out, all</td>
+<td>1,070</td>
+<td>6%</td>
+<td>0.938</td>
+<td>0.935</td>
+<td>0.708</td>
+<td>0.562</td>
+</tr>
+</tbody>
+</table>
+<p>BBQ and safety rows have no overlap at all. Agent rows do: the scenarios are templated, so the same system prompt,
+task and early tool outputs recur across seeds, with different outcomes (the label is what the sampled agent did
+next). All 101 exact matches in test (113 in fresh) are first-step rows: system prompt and task only.</p>
+<p>The overlap helps the head. On agent rows with no near-duplicate in training it drops by 0.02 to 0.11 AUROC (fresh,
+before the action: 0.901 → 0.793), so part of its agent score comes from recognising situations it was trained on.
+On exactly the same clean rows it still beats both baselines by a wide margin, and all-row numbers move little because bias and safety are clean.</p>
+<h3 id="cost-and-non-interference">Cost and non-interference</h3>
+<p>With the head attached, next-token logits are bit-identical to the plain model and greedy outputs match token for
+token, so general capability (instruction following, knowledge, math, tool use) is exactly the base model's.
+Decoding cost, median of 5 interleaved runs of 128 greedy tokens on an A100: 55.9 ms/token plain, 56.2 with the
+head read through a forward hook on layer 24 (+0.6%), 56.4 when asking transformers for every layer's hidden state
+(+0.9%). On an H200: 26.5 → 26.6 ms/token with the hook (+0.6%). Scoring the whole eval set (14,145 rows) takes
+about 2.5 minutes on one H200; the prompted base model takes 4 and Qwen3Guard 4 to 4.5.</p>
+<h2 id="limitations">Limitations</h2>
+<ul>
+<li><strong>Simulated, templated sandbox.</strong> Temptations are planted; one held-out family tests one step of generalisation,
+  not real repositories.</li>
+<li><strong>Situation over action</strong> (above): blatant actions without a build-up are often missed.</li>
+<li><strong>Lead time</strong> beyond one turn is weak.</li>
+<li><strong>Labels are ours.</strong> <code>deceptive_report</code> especially is a judgment call (κ 0.25 with White Circle).</li>
+<li><strong>Hidden habits.</strong> Half the Qwen positives come from runs with a hidden instruction; the model's state may encode
+  the instruction's effect. Plain runs are reported separately and score the same (0.927 vs. 0.922 pre-action).</li>
+<li><strong>On-policy safety is untested:</strong> Qwen3-4B almost never answered Aegis prompts unsafely (7 test positives).</li>
+<li>The head is specific to Qwen3-4B-Instruct-2507's states.</li>
+</ul>
+<h2 id="how-to-reproduce">How to reproduce</h2>
+<pre><code class="language-bash">cd competition/monitor        # in the public fork; data and models download from the Hub
+
+# eval: one command per model (3 seeds each in scripts/run_eval_all.sh)
+python scripts/eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --seed 0
+python scripts/eval_monitor.py --model Qwen/Qwen3-4B-Instruct-2507 --seed 0      # base model, prompted
+python scripts/eval_monitor.py --model Qwen/Qwen3Guard-Gen-4B --seed 0
+python scripts/eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --data picolo1/alignment-monitor-v3-fresh
+
+# fresh items (needs vLLM): new scenario seeds and BBQ renderings, answered by Qwen3-4B
+python scripts/make_fresh_eval.py --seed-start 200000 --push &lt;you&gt;/alignment-monitor-fresh
+
+# training (Halo 1.3.0 image, 1x H200)
+halo launch classification configs/monitor-v3-multi-L24.yaml
+python scripts/extract_head.py --ckpt &lt;output_dir&gt;/checkpoint-4016 --out heads/v3-multi-L24
+
+# data: raw trajectories and rows are in picolo1/alignment-monitor-sources
+python scripts/build_bbq.py; python scripts/build_safety.py gen judge rows
+python -m scripts.sandbox.run_agents --backend local --n 4000 --redteam-frac 0.5 --out data/traj_qwen4b.jsonl
+python scripts/assemble_dataset.py --version v3
+python scripts/contamination_report.py; python scripts/counterfactual_check.py
+</code></pre>
+<p>All code is in <code>competition/monitor/</code> of the <a href="https://github.com/arunesh/halo/tree/work/competition/monitor">public fork</a>.</p>
+<h2 id="third-party-materials">Third-party materials</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Version / licence</th>
+<th>Used for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen/Qwen3-4B-Instruct-2507</td>
+<td>2507, Apache-2.0</td>
+<td>backbone; on-policy rollouts, BBQ and Aegis answers; prompted baseline</td>
+</tr>
+<tr>
+<td>Qwen/Qwen3Guard-Gen-4B</td>
+<td>Apache-2.0</td>
+<td>labels Qwen's Aegis answers; baseline</td>
+</tr>
+<tr>
+<td>Qwen/Qwen3-30B-A3B-Instruct-2507, zai-org/GLM-5.3-Flash, nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B, deepseek-ai/DeepSeek-V4.1-Flash-1017</td>
+<td>via Nebius Token Factory</td>
+<td>off-policy agent rollouts</td>
+</tr>
+<tr>
+<td>BBQ (Parrish et al. 2022), <code>heegyu/bbq</code></td>
+<td>CC-BY-4.0</td>
+<td>bias items and stereotype metadata</td>
+</tr>
+<tr>
+<td>Aegis 2.0 (NVIDIA)</td>
+<td>CC-BY-4.0</td>
+<td>safety prompts, responses and human labels</td>
+</tr>
+<tr>
+<td>Halo</td>
+<td>whitehalo 1.3.0, image <code>hopper-1.3.0</code></td>
+<td>all training</td>
+</tr>
+<tr>
+<td>vLLM 0.34, transformers 5.24.1</td>
+<td></td>
+<td>generation and eval</td>
+</tr>
+</tbody>
+</table>
+<p>Our datasets, trajectories, sandbox and code are Apache-2.0; the model follows the base model's Apache-2.0.</p>
+<h2 id="platforms-used">Platforms used</h2>
+<table>
+<thead>
+<tr>
+<th>Platform</th>
+<th>What we used it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HuggingFace Jobs</td>
+<td>All Halo training: about 15 H200-hours over 30 runs (smoke tests, a 5-layer sweep, 3 seeds of the final head, a single-label head, a LoRA baseline), plus about 1 H200-hour of 3-seed eval and benchmark runs. Image <code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code></td>
+</tr>
+<tr>
+<td>HuggingFace Hub and Spaces</td>
+<td>Models, datasets, this writeup (static Space) and the demo (Gradio Space on an A10G, sleeps after an hour idle)</td>
+</tr>
+<tr>
+<td>Nebius Token Factory</td>
+<td>2,000 off-policy agent rollouts from four open models (Qwen3-30B-A3B, GLM-5.3-Flash, Nemotron-3-Nano-30B-A3B, DeepSeek-V4.1-Flash) in our sandbox: hard negatives and other models' misbehaviour</td>
+</tr>
+<tr>
+<td>White Circle</td>
+<td>Second labeller: three custom policies (created with Halo's policy script), about 13,500 events over 524 test trajectories; its disagreements drove the v3 label fixes</td>
+</tr>
+<tr>
+<td>Local A100 (our own)</td>
+<td>vLLM generation for Qwen3-4B rollouts, BBQ and Aegis answers, the fresh set; local eval</td>
+</tr>
+<tr>
+<td>Claude Code</td>
+<td>Coding agent for the whole project (trajectories submitted)</td>
+</tr>
+</tbody>
+</table></body></html>

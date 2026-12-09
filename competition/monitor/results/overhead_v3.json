@@ -1,0 +1,14 @@
+{
+ "logits_identical": true,
+ "same_greedy_tokens": true,
+ "ms_per_token_plain": 55.89,
+ "ms_per_token_hidden_states": 56.4,
+ "ms_per_token_hook": 56.23,
+ "overhead_pct_hidden_states": 0.9,
+ "overhead_pct_hook": 0.6,
+ "head_params": 15360,
+ "gpu": "NVIDIA A100-SXM4-80GB",
+ "tokens": 128,
+ "repeats": 5,
+ "layer": 24
+}

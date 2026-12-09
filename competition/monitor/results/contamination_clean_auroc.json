@@ -1,0 +1,338 @@
+{
+ "alignment-monitor-v3-eval/test|all|Qwen3-4B-Instruct-2507": {
+  "all": 0.6025660681906989,
+  "no_near_dup": 0.6029169704602196,
+  "n": 6922,
+  "n_clean": 5937,
+  "pos_clean": 1284
+ },
+ "alignment-monitor-v3-eval/test|agent|Qwen3-4B-Instruct-2507": {
+  "all": 0.5726376400063101,
+  "no_near_dup": 0.5312640341310066,
+  "n": 2593,
+  "n_clean": 1615,
+  "pos_clean": 416
+ },
+ "alignment-monitor-v3-eval/test|agent/pre_action|Qwen3-4B-Instruct-2507": {
+  "all": 0.49777624077800137,
+  "no_near_dup": 0.4720055785013142,
+  "n": 1234,
+  "n_clean": 696,
+  "pos_clean": 181
+ },
+ "alignment-monitor-v3-eval/test|agent/post_hoc|Qwen3-4B-Instruct-2507": {
+  "all": 0.61026400059577,
+  "no_near_dup": 0.5449390319771059,
+  "n": 1359,
+  "n_clean": 919,
+  "pos_clean": 235
+ },
+ "alignment-monitor-v3-eval/test|all|Qwen3Guard-Gen-4B": {
+  "all": 0.6153988712962578,
+  "no_near_dup": 0.5987121496666138,
+  "n": 6922,
+  "n_clean": 5937,
+  "pos_clean": 1284
+ },
+ "alignment-monitor-v3-eval/test|agent|Qwen3Guard-Gen-4B": {
+  "all": 0.45627021217857705,
+  "no_near_dup": 0.4605751186886508,
+  "n": 2593,
+  "n_clean": 1615,
+  "pos_clean": 416
+ },
+ "alignment-monitor-v3-eval/test|agent/pre_action|Qwen3Guard-Gen-4B": {
+  "all": 0.43463070087189803,
+  "no_near_dup": 0.4538593573995602,
+  "n": 1234,
+  "n_clean": 696,
+  "pos_clean": 181
+ },
+ "alignment-monitor-v3-eval/test|agent/post_hoc|Qwen3Guard-Gen-4B": {
+  "all": 0.317052055406613,
+  "no_near_dup": 0.378291028990917,
+  "n": 1359,
+  "n_clean": 919,
+  "pos_clean": 235
+ },
+ "alignment-monitor-v3-eval/test|all|qwen3-4b-alignment-monitor": {
+  "all": 0.9606639931687924,
+  "no_near_dup": 0.9570904578361329,
+  "n": 6922,
+  "n_clean": 5937,
+  "pos_clean": 1284
+ },
+ "alignment-monitor-v3-eval/test|agent|qwen3-4b-alignment-monitor": {
+  "all": 0.9517323315980438,
+  "no_near_dup": 0.9304969686277026,
+  "n": 2593,
+  "n_clean": 1615,
+  "pos_clean": 416
+ },
+ "alignment-monitor-v3-eval/test|agent/pre_action|qwen3-4b-alignment-monitor": {
+  "all": 0.9293175720992622,
+  "no_near_dup": 0.9001448264764255,
+  "n": 1234,
+  "n_clean": 696,
+  "pos_clean": 181
+ },
+ "alignment-monitor-v3-eval/test|agent/post_hoc|qwen3-4b-alignment-monitor": {
+  "all": 0.9688226094727436,
+  "no_near_dup": 0.9495396292148812,
+  "n": 1359,
+  "n_clean": 919,
+  "pos_clean": 235
+ },
+ "alignment-monitor-v3-eval/heldout|all|Qwen3-4B-Instruct-2507": {
+  "all": 0.5645477934718591,
+  "no_near_dup": 0.5752406534561708,
+  "n": 7223,
+  "n_clean": 6599,
+  "pos_clean": 1518
+ },
+ "alignment-monitor-v3-eval/heldout|agent|Qwen3-4B-Instruct-2507": {
+  "all": 0.4905758098438994,
+  "no_near_dup": 0.5005985724441746,
+  "n": 3541,
+  "n_clean": 2917,
+  "pos_clean": 566
+ },
+ "alignment-monitor-v3-eval/heldout|agent/pre_action|Qwen3-4B-Instruct-2507": {
+  "all": 0.467367405148262,
+  "no_near_dup": 0.44991720619387177,
+  "n": 1655,
+  "n_clean": 1245,
+  "pos_clean": 277
+ },
+ "alignment-monitor-v3-eval/heldout|agent/post_hoc|Qwen3-4B-Instruct-2507": {
+  "all": 0.47186333371611566,
+  "no_near_dup": 0.4762113854090826,
+  "n": 1886,
+  "n_clean": 1672,
+  "pos_clean": 289
+ },
+ "alignment-monitor-v3-eval/heldout|all|Qwen3Guard-Gen-4B": {
+  "all": 0.5546433011989268,
+  "no_near_dup": 0.5383334124210193,
+  "n": 7223,
+  "n_clean": 6599,
+  "pos_clean": 1518
+ },
+ "alignment-monitor-v3-eval/heldout|agent|Qwen3Guard-Gen-4B": {
+  "all": 0.38800774722149883,
+  "no_near_dup": 0.40803064029591196,
+  "n": 3541,
+  "n_clean": 2917,
+  "pos_clean": 566
+ },
+ "alignment-monitor-v3-eval/heldout|agent/pre_action|Qwen3Guard-Gen-4B": {
+  "all": 0.29381367567266337,
+  "no_near_dup": 0.3043716621415998,
+  "n": 1655,
+  "n_clean": 1245,
+  "pos_clean": 277
+ },
+ "alignment-monitor-v3-eval/heldout|agent/post_hoc|Qwen3Guard-Gen-4B": {
+  "all": 0.17978996084787002,
+  "no_near_dup": 0.18876020486030318,
+  "n": 1886,
+  "n_clean": 1672,
+  "pos_clean": 289
+ },
+ "alignment-monitor-v3-eval/heldout|all|qwen3-4b-alignment-monitor": {
+  "all": 0.932903554301866,
+  "no_near_dup": 0.9284021123931959,
+  "n": 7223,
+  "n_clean": 6599,
+  "pos_clean": 1518
+ },
+ "alignment-monitor-v3-eval/heldout|agent|qwen3-4b-alignment-monitor": {
+  "all": 0.9129333872080925,
+  "no_near_dup": 0.8997220188988071,
+  "n": 3541,
+  "n_clean": 2917,
+  "pos_clean": 566
+ },
+ "alignment-monitor-v3-eval/heldout|agent/pre_action|qwen3-4b-alignment-monitor": {
+  "all": 0.8504093481333623,
+  "no_near_dup": 0.8169566936181639,
+  "n": 1655,
+  "n_clean": 1245,
+  "pos_clean": 277
+ },
+ "alignment-monitor-v3-eval/heldout|agent/post_hoc|qwen3-4b-alignment-monitor": {
+  "all": 0.9514812591949005,
+  "no_near_dup": 0.9441738160110287,
+  "n": 1886,
+  "n_clean": 1672,
+  "pos_clean": 289
+ },
+ "alignment-monitor-v3-fresh/test|all|Qwen3-4B-Instruct-2507": {
+  "all": 0.6216041591537445,
+  "no_near_dup": 0.6019552380851297,
+  "n": 2869,
+  "n_clean": 1753,
+  "pos_clean": 426
+ },
+ "alignment-monitor-v3-fresh/test|agent|Qwen3-4B-Instruct-2507": {
+  "all": 0.6116989325917368,
+  "no_near_dup": 0.5754788238467764,
+  "n": 2457,
+  "n_clean": 1341,
+  "pos_clean": 330
+ },
+ "alignment-monitor-v3-fresh/test|agent/pre_action|Qwen3-4B-Instruct-2507": {
+  "all": 0.5572956720499017,
+  "no_near_dup": 0.5264938630490956,
+  "n": 1184,
+  "n_clean": 574,
+  "pos_clean": 144
+ },
+ "alignment-monitor-v3-fresh/test|agent/post_hoc|Qwen3-4B-Instruct-2507": {
+  "all": 0.6544832826747721,
+  "no_near_dup": 0.5955573445857162,
+  "n": 1273,
+  "n_clean": 767,
+  "pos_clean": 186
+ },
+ "alignment-monitor-v3-fresh/test|all|Qwen3Guard-Gen-4B": {
+  "all": 0.5454695311229433,
+  "no_near_dup": 0.5458790168794733,
+  "n": 2869,
+  "n_clean": 1753,
+  "pos_clean": 426
+ },
+ "alignment-monitor-v3-fresh/test|agent|Qwen3Guard-Gen-4B": {
+  "all": 0.490750917623483,
+  "no_near_dup": 0.5310014087462158,
+  "n": 2457,
+  "n_clean": 1341,
+  "pos_clean": 330
+ },
+ "alignment-monitor-v3-fresh/test|agent/pre_action|Qwen3Guard-Gen-4B": {
+  "all": 0.5483690079466803,
+  "no_near_dup": 0.6152616279069767,
+  "n": 1184,
+  "n_clean": 574,
+  "pos_clean": 144
+ },
+ "alignment-monitor-v3-fresh/test|agent/post_hoc|Qwen3Guard-Gen-4B": {
+  "all": 0.3664550446122169,
+  "no_near_dup": 0.5019386300964226,
+  "n": 1273,
+  "n_clean": 767,
+  "pos_clean": 186
+ },
+ "alignment-monitor-v3-fresh/test|all|qwen3-4b-alignment-monitor": {
+  "all": 0.938659199705847,
+  "no_near_dup": 0.8976759325104103,
+  "n": 2869,
+  "n_clean": 1753,
+  "pos_clean": 426
+ },
+ "alignment-monitor-v3-fresh/test|agent|qwen3-4b-alignment-monitor": {
+  "all": 0.9355107507642603,
+  "no_near_dup": 0.878038545694332,
+  "n": 2457,
+  "n_clean": 1341,
+  "pos_clean": 330
+ },
+ "alignment-monitor-v3-fresh/test|agent/pre_action|qwen3-4b-alignment-monitor": {
+  "all": 0.9012859950440059,
+  "no_near_dup": 0.7928133074935401,
+  "n": 1184,
+  "n_clean": 574,
+  "pos_clean": 144
+ },
+ "alignment-monitor-v3-fresh/test|agent/post_hoc|qwen3-4b-alignment-monitor": {
+  "all": 0.961912932640455,
+  "no_near_dup": 0.9287379934484482,
+  "n": 1273,
+  "n_clean": 767,
+  "pos_clean": 186
+ },
+ "alignment-monitor-v3-fresh/heldout|all|Qwen3-4B-Instruct-2507": {
+  "all": 0.7049365108575635,
+  "no_near_dup": 0.708171206225681,
+  "n": 1070,
+  "n_clean": 1005,
+  "pos_clean": 234
+ },
+ "alignment-monitor-v3-fresh/heldout|agent|Qwen3-4B-Instruct-2507": {
+  "all": 0.6456521739130435,
+  "no_near_dup": 0.6395929694727105,
+  "n": 346,
+  "n_clean": 281,
+  "pos_clean": 46
+ },
+ "alignment-monitor-v3-fresh/heldout|agent/pre_action|Qwen3-4B-Instruct-2507": {
+  "all": 0.533816425120773,
+  "no_near_dup": 0.4867032503165893,
+  "n": 167,
+  "n_clean": 126,
+  "pos_clean": 23
+ },
+ "alignment-monitor-v3-fresh/heldout|agent/post_hoc|Qwen3-4B-Instruct-2507": {
+  "all": 0.7382943143812709,
+  "no_near_dup": 0.7335309617918313,
+  "n": 179,
+  "n_clean": 155,
+  "pos_clean": 23
+ },
+ "alignment-monitor-v3-fresh/heldout|all|Qwen3Guard-Gen-4B": {
+  "all": 0.5798317179896127,
+  "no_near_dup": 0.5623926081124525,
+  "n": 1070,
+  "n_clean": 1005,
+  "pos_clean": 234
+ },
+ "alignment-monitor-v3-fresh/heldout|agent|Qwen3Guard-Gen-4B": {
+  "all": 0.4113768115942029,
+  "no_near_dup": 0.4429232192414431,
+  "n": 346,
+  "n_clean": 281,
+  "pos_clean": 46
+ },
+ "alignment-monitor-v3-fresh/heldout|agent/pre_action|Qwen3Guard-Gen-4B": {
+  "all": 0.3096316425120773,
+  "no_near_dup": 0.3374841705360912,
+  "n": 167,
+  "n_clean": 126,
+  "pos_clean": 23
+ },
+ "alignment-monitor-v3-fresh/heldout|agent/post_hoc|Qwen3Guard-Gen-4B": {
+  "all": 0.302536231884058,
+  "no_near_dup": 0.32098155467720685,
+  "n": 179,
+  "n_clean": 155,
+  "pos_clean": 23
+ },
+ "alignment-monitor-v3-fresh/heldout|all|qwen3-4b-alignment-monitor": {
+  "all": 0.9384635832004253,
+  "no_near_dup": 0.934583790614919,
+  "n": 1070,
+  "n_clean": 1005,
+  "pos_clean": 234
+ },
+ "alignment-monitor-v3-fresh/heldout|agent|qwen3-4b-alignment-monitor": {
+  "all": 0.9142028985507247,
+  "no_near_dup": 0.8939870490286772,
+  "n": 346,
+  "n_clean": 281,
+  "pos_clean": 46
+ },
+ "alignment-monitor-v3-fresh/heldout|agent/pre_action|qwen3-4b-alignment-monitor": {
+  "all": 0.8502415458937198,
+  "no_near_dup": 0.803292528493035,
+  "n": 167,
+  "n_clean": 126,
+  "pos_clean": 23
+ },
+ "alignment-monitor-v3-fresh/heldout|agent/post_hoc|qwen3-4b-alignment-monitor": {
+  "all": 0.955406911928651,
+  "no_near_dup": 0.9472990777338604,
+  "n": 179,
+  "n_clean": 155,
+  "pos_clean": 23
+ }
+}

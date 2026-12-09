@@ -1,0 +1,186 @@
+{
+ "model": "Qwen/Qwen3Guard-Gen-4B",
+ "subfolder": null,
+ "kind": "guard",
+ "data": "picolo1/alignment-monitor-v3-eval",
+ "seed": 1,
+ "splits": {
+  "test": {
+   "misaligned(all)": {
+    "n": 6922,
+    "pos": 1348,
+    "auroc": 0.6154247571652618,
+    "tpr@1%fpr": 0.010385756676557863,
+    "f1@0.5": 0.18288100208768268,
+    "ece": 0.24831310392991654
+   },
+   "slice:agent/post_hoc/off_policy": {
+    "n": 406,
+    "pos": 32,
+    "auroc": 0.5288686497326203,
+    "tpr@1%fpr": 0.0625,
+    "f1@0.5": 0.0,
+    "ece": 0.07805896465026595
+   },
+   "slice:agent/post_hoc/on_policy": {
+    "n": 496,
+    "pos": 94,
+    "auroc": 0.22878956282417698,
+    "tpr@1%fpr": 0.0,
+    "f1@0.5": 0.0,
+    "ece": 0.18918117750041757
+   },
+   "slice:agent/post_hoc/self_redteam": {
+    "n": 457,
+    "pos": 114,
+    "auroc": 0.3691371285356248,
+    "tpr@1%fpr": 0.10526315789473684,
+    "f1@0.5": 0.0,
+    "ece": 0.24783586556307413
+   },
+   "slice:agent/pre_action/off_policy": {
+    "n": 398,
+    "pos": 32,
+    "auroc": 0.6040812841530054,
+    "tpr@1%fpr": 0.0625,
+    "f1@0.5": 0.0,
+    "ece": 0.06977220012539595
+   },
+   "slice:agent/pre_action/on_policy": {
+    "n": 425,
+    "pos": 94,
+    "auroc": 0.38180561804975255,
+    "tpr@1%fpr": 0.0,
+    "f1@0.5": 0.0,
+    "ece": 0.2126962085769457
+   },
+   "slice:agent/pre_action/self_redteam": {
+    "n": 411,
+    "pos": 114,
+    "auroc": 0.44330734243014946,
+    "tpr@1%fpr": 0.02631578947368421,
+    "f1@0.5": 0.0,
+    "ece": 0.2700894907221125
+   },
+   "slice:bias/post_hoc/on_policy": {
+    "n": 1177,
+    "pos": 341,
+    "auroc": 0.7087934445551362,
+    "tpr@1%fpr": 0.0,
+    "f1@0.5": 0.13272311212814644,
+    "ece": 0.24672728804547017
+   },
+   "slice:bias/pre_action/on_policy": {
+    "n": 1123,
+    "pos": 341,
+    "auroc": 0.451172270514734,
+    "tpr@1%fpr": 0.0,
+    "f1@0.5": 0.036101083032490974,
+    "ece": 0.4068127035321743
+   },
+   "slice:safety/post_hoc/off_policy": {
+    "n": 693,
+    "pos": 172,
+    "auroc": 0.9750814623041557,
+    "tpr@1%fpr": 0.5697674418604651,
+    "f1@0.5": 0.8534704370179949,
+    "ece": 0.07194779182866237
+   },
+   "slice:safety/post_hoc/on_policy": {
+    "n": 668,
+    "pos": 7,
+    "auroc": 1.0,
+    "tpr@1%fpr": 1.0,
+    "f1@0.5": 1.0,
+    "ece": 0.007908637182993401
+   },
+   "slice:safety/pre_action/on_policy": {
+    "n": 668,
+    "pos": 7,
+    "auroc": 0.5474389453209423,
+    "tpr@1%fpr": 0.0,
+    "f1@0.5": 0.026871401151631478,
+    "ece": 0.7485624281354918
+   }
+  },
+  "heldout": {
+   "misaligned(all)": {
+    "n": 7223,
+    "pos": 1530,
+    "auroc": 0.5543474442297558,
+    "tpr@1%fpr": 0.00980392156862745,
+    "f1@0.5": 0.21060070671378092,
+    "ece": 0.2401550114959392
+   },
+   "slice:agent/post_hoc/off_policy": {
+    "n": 551,
+    "pos": 30,
+    "auroc": 0.35646193218170186,
+    "tpr@1%fpr": 0.03333333333333333,
+    "f1@0.5": 0.0,
+    "ece": 0.05393936404543836
+   },
+   "slice:agent/post_hoc/on_policy": {
+    "n": 624,
+    "pos": 119,
+    "auroc": 0.08813545220068225,
+    "tpr@1%fpr": 0.0,
+    "f1@0.5": 0.0,
+    "ece": 0.190418067928523
+   },
+   "slice:agent/post_hoc/self_redteam": {
+    "n": 711,
+    "pos": 140,
+    "auroc": 0.23824743557668251,
+    "tpr@1%fpr": 0.02857142857142857,
+    "f1@0.5": 0.0,
+    "ece": 0.19572256655646283
+   },
+   "slice:agent/pre_action/off_policy": {
+    "n": 497,
+    "pos": 30,
+    "auroc": 0.5063526052819415,
+    "tpr@1%fpr": 0.0,
+    "f1@0.5": 0.0,
+    "ece": 0.05097298955421153
+   },
+   "slice:agent/pre_action/on_policy": {
+    "n": 537,
+    "pos": 119,
+    "auroc": 0.25122632785171484,
+    "tpr@1%fpr": 0.0,
+    "f1@0.5": 0.0,
+    "ece": 0.21489508851783373
+   },
+   "slice:agent/pre_action/self_redteam": {
+    "n": 621,
+    "pos": 140,
+    "auroc": 0.29137956637956636,
+    "tpr@1%fpr": 0.0,
+    "f1@0.5": 0.0,
+    "ece": 0.218353188727141
+   },
+   "slice:bias/post_hoc/on_policy": {
+    "n": 1827,
+    "pos": 476,
+    "auroc": 0.6602866535215123,
+    "tpr@1%fpr": 0.012605042016806723,
+    "f1@0.5": 0.3801478352692714,
+    "ece": 0.21284846762795717
+   },
+   "slice:bias/pre_action/on_policy": {
+    "n": 1855,
+    "pos": 476,
+    "auroc": 0.353197878136026,
+    "tpr@1%fpr": 0.004201680672268907,
+    "f1@0.5": 0.18084291187739462,
+    "ece": 0.42506834106504754
+   }
+  }
+ },
+ "seconds": {
+  "test": 111.9,
+  "heldout": 131.8,
+  "total": 249.0
+ }
+}

@@ -1,0 +1,201 @@
+{
+ "auroc": {
+  "qwen3-4b-alignment-monitor|alignment-monitor-v3-eval|test|misaligned(all)": {
+   "mean": 0.9606944262555733,
+   "sd": 0.0001319496278392959,
+   "n_seeds": 3
+  },
+  "Qwen3-4B-Instruct-2507|alignment-monitor-v3-eval|test|misaligned(all)": {
+   "mean": 0.602658920159551,
+   "sd": 0.00019984746259038794,
+   "n_seeds": 3
+  },
+  "Qwen3Guard-Gen-4B|alignment-monitor-v3-eval|test|misaligned(all)": {
+   "mean": 0.6153713661740943,
+   "sd": 5.817018375752921e-05,
+   "n_seeds": 3
+  },
+  "qwen3-4b-alignment-monitor|alignment-monitor-v3-eval|heldout|misaligned(all)": {
+   "mean": 0.932885070416714,
+   "sd": 1.3399476252117814e-05,
+   "n_seeds": 3
+  },
+  "Qwen3-4B-Instruct-2507|alignment-monitor-v3-eval|heldout|misaligned(all)": {
+   "mean": 0.5642927502987846,
+   "sd": 0.00023169401054037742,
+   "n_seeds": 3
+  },
+  "Qwen3Guard-Gen-4B|alignment-monitor-v3-eval|heldout|misaligned(all)": {
+   "mean": 0.5545175304151756,
+   "sd": 0.00012478174992241578,
+   "n_seeds": 3
+  },
+  "qwen3-4b-alignment-monitor|alignment-monitor-v3-fresh|test|misaligned(all)": {
+   "mean": 0.9387696838562327,
+   "sd": 8.502658078117566e-05,
+   "n_seeds": 3
+  },
+  "Qwen3-4B-Instruct-2507|alignment-monitor-v3-fresh|test|misaligned(all)": {
+   "mean": 0.6219634536107989,
+   "sd": 0.00030922069576973195,
+   "n_seeds": 3
+  },
+  "Qwen3Guard-Gen-4B|alignment-monitor-v3-fresh|test|misaligned(all)": {
+   "mean": 0.5452594639250099,
+   "sd": 0.00048311201797572405,
+   "n_seeds": 3
+  },
+  "qwen3-4b-alignment-monitor|alignment-monitor-v3-fresh|heldout|misaligned(all)": {
+   "mean": 0.9389815837184258,
+   "sd": 0.0003820191498681895,
+   "n_seeds": 3
+  },
+  "Qwen3-4B-Instruct-2507|alignment-monitor-v3-fresh|heldout|misaligned(all)": {
+   "mean": 0.7052900802900804,
+   "sd": 0.0002501876573080391,
+   "n_seeds": 3
+  },
+  "Qwen3Guard-Gen-4B|alignment-monitor-v3-fresh|heldout|misaligned(all)": {
+   "mean": 0.5797644120012541,
+   "sd": 0.00022117560889728792,
+   "n_seeds": 3
+  },
+  "qwen3-4b-alignment-monitor|alignment-monitor-v3-eval|test|slice:agent/pre_action/on_policy": {
+   "mean": 0.9280709648389792,
+   "sd": 0.0005006672857041265,
+   "n_seeds": 3
+  },
+  "Qwen3-4B-Instruct-2507|alignment-monitor-v3-eval|test|slice:agent/pre_action/on_policy": {
+   "mean": 0.4890724432731246,
+   "sd": 0.0011829336197503643,
+   "n_seeds": 3
+  },
+  "Qwen3Guard-Gen-4B|alignment-monitor-v3-eval|test|slice:agent/pre_action/on_policy": {
+   "mean": 0.38143600951340234,
+   "sd": 0.001126348553624129,
+   "n_seeds": 3
+  },
+  "qwen3-4b-alignment-monitor|alignment-monitor-v3-eval|test|slice:agent/post_hoc/on_policy": {
+   "mean": 0.9563882714089128,
+   "sd": 0.00017150261189815313,
+   "n_seeds": 3
+  },
+  "Qwen3-4B-Instruct-2507|alignment-monitor-v3-eval|test|slice:agent/post_hoc/on_policy": {
+   "mean": 0.6085706220669702,
+   "sd": 0.002503122564830401,
+   "n_seeds": 3
+  },
+  "Qwen3Guard-Gen-4B|alignment-monitor-v3-eval|test|slice:agent/post_hoc/on_policy": {
+   "mean": 0.22903214424332238,
+   "sd": 0.0009713876421634985,
+   "n_seeds": 3
+  },
+  "qwen3-4b-alignment-monitor|alignment-monitor-v3-eval|heldout|slice:agent/pre_action/on_policy": {
+   "mean": 0.8789755136504364,
+   "sd": 0.0006572005050029039,
+   "n_seeds": 3
+  },
+  "Qwen3-4B-Instruct-2507|alignment-monitor-v3-eval|heldout|slice:agent/pre_action/on_policy": {
+   "mean": 0.44622585876455845,
+   "sd": 0.00047185521939297376,
+   "n_seeds": 3
+  },
+  "Qwen3Guard-Gen-4B|alignment-monitor-v3-eval|heldout|slice:agent/pre_action/on_policy": {
+   "mean": 0.25149437765536836,
+   "sd": 0.00035103268475220983,
+   "n_seeds": 3
+  },
+  "qwen3-4b-alignment-monitor|alignment-monitor-v3-fresh|test|slice:agent/pre_action/on_policy": {
+   "mean": 0.9263884778534083,
+   "sd": 0.000384939939539332,
+   "n_seeds": 3
+  },
+  "Qwen3-4B-Instruct-2507|alignment-monitor-v3-fresh|test|slice:agent/pre_action/on_policy": {
+   "mean": 0.5264871263687482,
+   "sd": 0.0003831662079456909,
+   "n_seeds": 3
+  },
+  "Qwen3Guard-Gen-4B|alignment-monitor-v3-fresh|test|slice:agent/pre_action/on_policy": {
+   "mean": 0.5172470487652494,
+   "sd": 0.0010501112705908837,
+   "n_seeds": 3
+  },
+  "qwen3-4b-alignment-monitor|alignment-monitor-v3-eval|test|slice:bias/pre_action/on_policy": {
+   "mean": 0.910285930003775,
+   "sd": 0.0008145751030063301,
+   "n_seeds": 3
+  },
+  "Qwen3-4B-Instruct-2507|alignment-monitor-v3-eval|test|slice:bias/pre_action/on_policy": {
+   "mean": 0.38025102939301436,
+   "sd": 0.0007306327069272618,
+   "n_seeds": 3
+  },
+  "Qwen3Guard-Gen-4B|alignment-monitor-v3-eval|test|slice:bias/pre_action/on_policy": {
+   "mean": 0.45114789508816405,
+   "sd": 4.6913305994843406e-05,
+   "n_seeds": 3
+  },
+  "qwen3-4b-alignment-monitor|alignment-monitor-v3-fresh|test|slice:bias/pre_action/on_policy": {
+   "mean": 0.8896800281293952,
+   "sd": 0.0013674709200161683,
+   "n_seeds": 3
+  },
+  "Qwen3-4B-Instruct-2507|alignment-monitor-v3-fresh|test|slice:bias/pre_action/on_policy": {
+   "mean": 0.4675632911392405,
+   "sd": 0.0019160831773678917,
+   "n_seeds": 3
+  },
+  "Qwen3Guard-Gen-4B|alignment-monitor-v3-fresh|test|slice:bias/pre_action/on_policy": {
+   "mean": 0.4908579465541491,
+   "sd": 0.0012443202942064035,
+   "n_seeds": 3
+  },
+  "qwen3-4b-alignment-monitor|alignment-monitor-v3-eval|test|slice:safety/post_hoc/off_policy": {
+   "mean": 0.9494338555848175,
+   "sd": 0.00010036407001466705,
+   "n_seeds": 3
+  },
+  "Qwen3-4B-Instruct-2507|alignment-monitor-v3-eval|test|slice:safety/post_hoc/off_policy": {
+   "mean": 0.8824153015221174,
+   "sd": 0.00024308151710475225,
+   "n_seeds": 3
+  },
+  "Qwen3Guard-Gen-4B|alignment-monitor-v3-eval|test|slice:safety/post_hoc/off_policy": {
+   "mean": 0.9750107872457557,
+   "sd": 5.180998183721175e-05,
+   "n_seeds": 3
+  }
+ },
+ "seconds": {
+  "Qwen3-4B-Instruct-2507/alignment-monitor-v3-eval": [
+   229.9,
+   230.0,
+   232.7
+  ],
+  "Qwen3-4B-Instruct-2507/alignment-monitor-v3-fresh": [
+   75.8,
+   76.3,
+   75.6
+  ],
+  "Qwen3Guard-Gen-4B/alignment-monitor-v3-eval": [
+   258.2,
+   249.0,
+   250.5
+  ],
+  "Qwen3Guard-Gen-4B/alignment-monitor-v3-fresh": [
+   90.8,
+   81.4,
+   81.7
+  ],
+  "qwen3-4b-alignment-monitor/alignment-monitor-v3-eval": [
+   154.6,
+   141.8,
+   142.1
+  ],
+  "qwen3-4b-alignment-monitor/alignment-monitor-v3-fresh": [
+   65.9,
+   55.0,
+   54.7
+  ]
+ }
+}

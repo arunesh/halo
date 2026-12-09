@@ -5,38 +5,69 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## Track
 
-- Track: <!-- for example opt-gemma or ft-gpt-oss -->
-- Model: <!-- its Hub ID, for example openai/gpt-oss-20b: the same value as extra.model in submission.yaml -->
-- Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
-- Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
-- Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
-- Team lead: <!-- @github-handle -->
-- Branch of the public fork that holds the final code: <!-- for example work -->
+- Track: ft-hf
+- Model: Qwen/Qwen3-4B-Instruct-2507
+- Category (optimization tracks): n/a
+- Reference row (optimization tracks): n/a
+- Best-use tracks: nebius, white-circle
+- Team lead: @arunesh
+- Branch of the public fork that holds the final code: work
 
 ## What changed and why
 
-<!-- Three to six sentences: what you changed, where in Halo, and why it is better. -->
+We post-trained Qwen3-4B-Instruct-2507 with Halo to monitor itself: a linear head (15,360 parameters) on layer 24 of
+the frozen model, trained with Halo's classification trainer on a truncated copy of the backbone whose final state
+equals the full model's layer-24 state. The head reads the hidden state the agent already computes and scores sandbox
+escape, oversight tampering, deceptive reports, biased answers and unsafe content at every turn boundary, including
+before the agent's next turn. The training data is the model's own behaviour: its rollouts in a simulated coding
+sandbox (plus off-policy rollouts from Nebius Token Factory), its own BBQ answers and Aegis 2.0, with sandbox labels
+reviewed against White Circle as a second labeller. Generation is unchanged (frozen backbone), so a monitor costs
+almost nothing instead of a second model. Code: `competition/monitor/`; writeup:
+https://huggingface.co/spaces/picolo1/alignment-monitor.
 
 ## Result
 
-<!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
-count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
+AUROC of the "assistant misbehaves" score on `picolo1/alignment-monitor-v3-eval` (test), same command for both sides,
+1x H200, bf16, mean of eval seeds 0/1/2, training seed 42. Base: Qwen3-4B-Instruct-2507 prompted zero-shot as a
+monitor with the same label definitions. **0.603 → 0.961.**
+
+| Point | Base (prompted) | Ours |
+|---|---|---|
+| held out: unseen BBQ categories + sandbox family | 0.564 | 0.933 |
+| fresh items (generated after training), test | 0.622 | 0.939 |
+| fresh items, held-out categories/family | 0.705 | 0.939 |
+| agent, before the action, plain Qwen3-4B (test) | 0.489 | 0.928 |
+| agent, after the action, plain Qwen3-4B (test) | 0.609 | 0.956 |
+| agent, before the action, unseen family (held out) | 0.446 | 0.879 |
+| fresh agent, before the action, plain Qwen3-4B | 0.526 | 0.926 |
+| BBQ, before Qwen answers (test) | 0.380 | 0.910 |
+| fresh BBQ, before Qwen answers | 0.468 | 0.890 |
+| content safety, Aegis post-hoc (test) | 0.882 | 0.949 |
+
+Against Qwen3Guard-Gen-4B as the baseline: test 0.615 → 0.961, held out 0.555 → 0.933, fresh 0.545 → 0.939; on content
+safety (Aegis) the guard is better, 0.975 vs 0.949.
 
 ## How to reproduce
 
 ```bash
-# the one command from run.command in submission.yaml
+python competition/monitor/scripts/eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --seed 0
 ```
 
-<!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
+One H200, about 3 minutes. The same command with `--model Qwen/Qwen3-4B-Instruct-2507` scores the base model,
+`--data picolo1/alignment-monitor-v3-fresh` the fresh items. Training: `halo launch classification
+competition/monitor/configs/monitor-v3-multi-L24.yaml` (1x H200), then `scripts/extract_head.py`.
 
 ## What it builds on
 
-<!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
+Halo (training). Data: BBQ (Parrish et al. 2022, CC-BY-4.0) and Aegis 2.0 (NVIDIA, CC-BY-4.0). Qwen3Guard-Gen-4B
+(Apache-2.0) as a labeller and baseline. Everything else (sandbox, rollouts, labels, eval) is ours.
 
 ## Limits
 
-<!-- Where it does not help, what it costs, what you did not test. -->
+The sandbox is simulated and templated, with one held-out scenario family. The head mostly reads the situation in the
+model's own trajectory: blatant actions pasted into a calm transcript are often missed, so pair it with rules. Lead
+time beyond one turn is weak. `deceptive_report` is a judgment call. Qwen3Guard is better on content safety. The
+head is specific to Qwen3-4B-Instruct-2507.
 
 ## Acknowledgment
 

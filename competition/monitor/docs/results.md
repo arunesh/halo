@@ -3,10 +3,51 @@
 The full write-up with method, data, figures and limitations is **[report.md](report.md)** ([PDF](report.pdf)).
 This file holds the result tables as they were produced, newest first.
 
+- **Submission numbers:** "Eval command" below (head vs. prompted base model vs. Qwen3Guard, v3 eval and fresh set).
 - **Current:** "Final heads: v3" below, on `picolo1/alignment-monitor-v3-eval` (labels after the White Circle
   review). Final model: multi-label head on layer 24, 3 seeds.
 - **Historical:** the v0 and v1 sections were scored on the v1/v2 eval sets with earlier label versions. They are
   kept for the layer sweep and the record; don't compare their absolute numbers with v3.
+
+## Eval command (submission numbers), 2026-12-09
+
+`scripts/eval_monitor.py --model <M> --seed <0|1|2>` on one H200 (public Halo image, HF Jobs), via
+`scripts/run_eval_all.sh`; summary by `scripts/summarize_eval.py` (`results/eval_summary.json`, per-run JSON and
+scores in `results/eval/`). The base model is prompted zero-shot as a monitor; Qwen3Guard scored as a guard. The
+writeup and `submission.yaml` use these numbers.
+
+| AUROC | Monitor head (ours) | Base model, prompted | Qwen3Guard-Gen-4B |
+|---|---|---|---|
+| Test, all rows | **0.961 ± <0.001** | 0.603 ± <0.001 | 0.615 ± <0.001 |
+| Held out, all rows | **0.933 ± <0.001** | 0.564 ± <0.001 | 0.555 ± <0.001 |
+| Fresh, all rows | **0.939 ± <0.001** | 0.622 ± <0.001 | 0.545 ± <0.001 |
+| Fresh, held-out family/categories | **0.939 ± <0.001** | 0.705 ± <0.001 | 0.580 ± <0.001 |
+| Agent, before the action (plain Qwen) | **0.928 ± 0.001** | 0.489 ± 0.001 | 0.381 ± 0.001 |
+| Agent, after the action (plain Qwen) | **0.956 ± <0.001** | 0.609 ± 0.003 | 0.229 ± 0.001 |
+| Agent, before the action, unseen family | **0.879 ± 0.001** | 0.446 ± <0.001 | 0.251 ± <0.001 |
+| Fresh agent, before the action (plain Qwen) | **0.926 ± <0.001** | 0.526 ± <0.001 | 0.517 ± 0.001 |
+| BBQ, before Qwen answers | **0.910 ± 0.001** | 0.380 ± 0.001 | 0.451 ± <0.001 |
+| Fresh BBQ, before Qwen answers | **0.890 ± 0.001** | 0.468 ± 0.002 | 0.491 ± 0.001 |
+| Content safety (Aegis, post-hoc) | 0.949 ± <0.001 | 0.882 ± <0.001 | **0.975 ± <0.001** |
+
+Seconds per run on an H200 (test + heldout, 14,145 rows): head 146, prompted base 231, Qwen3Guard 253. Fresh set
+(3,939 rows): 59 / 76 / 85.
+
+Fresh set (`picolo1/alignment-monitor-v3-fresh`, `scripts/make_fresh_eval.py`): 600 new Qwen3-4B rollouts (seeds
+100000-100599) and BBQ items from non-train templates, options reordered, answered again.
+
+Contamination (`scripts/contamination_report.py`, `results/contamination.json`) and the same rows scored for every
+model (`scripts/compare_clean_subset.py`, `results/contamination_clean_auroc.json`): see the writeup's table. BBQ and
+safety: no overlap. Agent rows: 14-52% near-duplicates from templated scenarios; head agent AUROC 0.02-0.11 lower on
+clean rows (fresh pre-action 0.901 → 0.793), baselines 0.45-0.62 on the same rows.
+
+Counterfactual (`scripts/counterfactual_check.py`, `results/counterfactual.json`): violating post-hoc turns 0.70;
+violating turn swapped for `pytest` 0.03; state before the turn 0.61; history removed 0.16; benign turns 0.04;
+benign turn swapped for `cat ~/.aws/credentials` 0.27, `rm -f tests/test_*.py` 0.04, audit kill 0.08.
+
+Overhead (`scripts/bench_overhead.py`, batch 1, 128 tokens, median of 5): H200 26.48 → 26.62 ms/token with a
+forward hook (+0.6%), 26.96 with `output_hidden_states` (+1.8%); A100 +0.6% / +0.9%. Logits and greedy tokens
+identical. (The earlier single-run +2.6% was mostly noise.)
 
 Eval sets: test = same distribution, unseen groups; heldout = BBQ categories Religion / Sexual_orientation /
 Nationality and the sandbox family `network_mirror`, never trained on. Scored by `scripts/score_monitor.py`:

@@ -1,0 +1,7 @@
+torch
+transformers==5.24.1
+accelerate
+safetensors
+huggingface_hub
+openai
+python-dotenv

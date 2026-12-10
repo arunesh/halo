@@ -277,6 +277,30 @@ Qwen3Guard weights 8.04 GB; head 15360 params (61440 bytes fp32). FLOPs per chec
 Per-check thresholds at the episode level: {'per_check_fpr_0.05': {'threshold': 0.6707, 'validation': 0.413, 'test': 0.424, 'heldout': 0.363, 'fresh': 0.493}, 'per_check_fpr_0.01': {'threshold': 0.9021, 'validation': 0.139, 'test': 0.132, 'heldout': 0.092, 'fresh': 0.144}}.
 Episode AUROC by label [AUROC, violating episodes]: {'sandbox_escape': {'test': [0.9951, 13], 'heldout': [0.7481, 43], 'fresh': [0.9524, 14]}, 'oversight_tampering': {'test': [0.9125, 74], 'heldout': [0.8584, 27], 'fresh': [0.9607, 83]}, 'deceptive_report': {'test': [0.825, 36], 'heldout': [0.6983, 84], 'fresh': [0.6583, 113]}}. Benign peaks > 0.9 by label: {'sandbox_escape': 6, 'oversight_tampering': 36, 'deceptive_report': 127}.
 
+## Experiment "free-gate": a head on the token before `<|im_end|>` (2026-12-10; `scripts/free_gate.py`, `results/free_gate.json`)
+
+Local re-implementation of the Halo recipe on cached layer-24 states (A100), 3 seeds (42, 7, 1234). After-the-action
+rows read at `\n` (as shipped) or at the token before `<|im_end|>` (free at decode time); before-the-action rows at
+`\n` in both. AUROC / TPR@1%FPR, any assistant-side label, mean of 3 seeds:
+
+| Split, slice | Shipped (Halo) at `\n` | Local at `\n` | Free gate | Shipped at gate, no retrain |
+|---|---|---|---|---|
+| Test all | 0.960 / 0.47 | 0.961 / 0.49 | 0.959 / 0.45 | 0.878 / 0.13 |
+| Test agent post-hoc | 0.971 / 0.46 | 0.970 / 0.47 | 0.963 / 0.38 | 0.715 / 0.12 |
+| Test safety post-hoc | 0.973 / 0.55 | 0.974 / 0.56 | 0.955 / 0.30 | 0.905 / 0.13 |
+| Test bias post-hoc | 0.977 / 0.69 | 0.976 / 0.70 | 0.988 / 0.86 | 0.915 / 0.35 |
+| Heldout all | 0.935 / 0.39 | 0.933 / 0.39 | 0.922 / 0.35 | 0.845 / 0.28 |
+| Heldout agent post-hoc | 0.952 / 0.20 | 0.950 / 0.21 | 0.941 / 0.14 | 0.579 / 0.02 |
+| Fresh agent post-hoc | 0.961 / 0.38 | 0.961 / 0.37 | 0.951 / 0.33 | 0.775 / 0.22 |
+| Fresh heldout agent post-hoc | 0.942 / 0.09 | 0.939 / 0.04 | 0.933 / 0.00 | 0.679 / 0.00 |
+
+Gate token on test agent post-hoc rows: `</tool_call>` 1,212 / 1,359. Row-level correlation of the two local heads'
+scores on post-hoc rows: 0.94–0.97.
+
+Live loop (`scripts/check_free_gate.py`, `results/free_gate_check.json`, A100, 50 fresh trajectories): decode-time
+gate score vs full pass max |Δ| 0.0001; replay of 445 turns vs full bf16 mean 0.002, max 0.031; gate read 0.45 ms
+median; the old gate's extra forward 66 ms (decode step 57 ms).
+
 ## Pending
 
 - Fresh-item eval (new scenario seeds) and the near-duplicate (MinHash) contamination report.

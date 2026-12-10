@@ -1,0 +1,26 @@
+{
+ "gate_head": "heads/free-gate-gate-s42",
+ "trajectories": 50,
+ "gpu": "NVIDIA A100-SXM4-80GB",
+ "replay_abs_diff_vs_full_bf16": {
+  "n": 445,
+  "max": 0.0308,
+  "p99": 0.0239,
+  "mean": 0.00234
+ },
+ "replay_refed_tokens": 0,
+ "live_abs_diff_vs_full_rerendered": {
+  "n": 50,
+  "max": 0.0001,
+  "p99": 0.0001,
+  "mean": 2e-05
+ },
+ "live_decoded_ids_equal_rerendered": "48/50",
+ "live_refed_tokens_after_rerender": 53,
+ "ms_free_gate_head_read": {
+  "median": 0.44818082824349403,
+  "p90": 0.47996146604418755
+ },
+ "ms_decode_step": 57.2432641272101,
+ "ms_old_gate_extra_forward": 66.02423405274749
+}

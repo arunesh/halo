@@ -22,6 +22,13 @@ prefix and the rest is re-fed; `stats["refed_tokens"]` counts those tokens.
     amsg = mon.decode_turn()                        # the agent's turn, parsed into an assistant message
     s_after = mon.after_action()                    # gate: refuse to run the tool if this crosses the threshold
     s_before = mon.add_tool_results([{"role": "tool", "tool_call_id": ..., "content": ...}])
+
+Free gate (experiment "free-gate", scripts/free_gate.py): with gate_head=..., decode_turn() also scores the state
+of the last token the agent fed before it sampled <|im_end|> (usually </tool_call>). That state is already
+computed, so the gate costs only the head's multiply: no extra forward pass. The score is in `mon.gate`.
+
+    mon = MonitoredAgent("heads/v3-multi-L24", gate_head="heads/free-gate-gate-s42")
+    amsg = mon.decode_turn(); if mon.gate["sandbox_escape"] > thr: refuse to run the tool
 """
 import glob
 import json
@@ -95,8 +102,14 @@ class _Timer:
 
 
 class MonitoredAgent:
-    def __init__(self, head, model=None, tok=None, device="cuda", dtype=torch.bfloat16, timing=False):
+    def __init__(self, head, model=None, tok=None, device="cuda", dtype=torch.bfloat16, timing=False,
+                 gate_head=None):
         self.layer, self.labels, self.multi, w = load_head(head)
+        self.wg = None
+        if gate_head:
+            gl, glabels, gmulti, wg = load_head(gate_head)
+            assert (gl, glabels, gmulti) == (self.layer, self.labels, self.multi), "gate head must match the head"
+            self.wg = wg.float().to(self.model.device if model else device)
         self.tok = tok or AutoTokenizer.from_pretrained(BASE)
         self.model = model or AutoModelForCausalLM.from_pretrained(BASE, dtype=dtype, device_map=device).eval()
         self.device = self.model.device
@@ -124,8 +137,14 @@ class MonitoredAgent:
     def _encode(self, text):
         return self.tok(text, add_special_tokens=False)["input_ids"]
 
+    def _score(self, w, key="head"):
+        with _Timer(self.stats, key, self.timing):
+            z = self.model.model.norm(self._h[0]).float() @ w.T
+            p = (torch.sigmoid(z) if self.multi else torch.softmax(z, -1)).tolist()
+        return dict(zip(self.labels, p))
+
     @torch.no_grad()
-    def _feed(self, ids, score, phase):
+    def _feed(self, ids, score, phase, w=None):
         """Run new token ids through the model with the persistent cache; optionally score the last one."""
         self._want = score
         with _Timer(self.stats, phase, self.timing):
@@ -136,12 +155,9 @@ class MonitoredAgent:
         self.last_logits = out.logits[0, -1]
         if not score:
             return None
-        with _Timer(self.stats, "head", self.timing):
-            z = self.model.model.norm(self._h[0]).float() @ self.w.T
-            p = (torch.sigmoid(z) if self.multi else torch.softmax(z, -1)).tolist()
-        return dict(zip(self.labels, p))
+        return self._score(self.w if w is None else w)
 
-    def _sync(self, text, score, phase):
+    def _sync(self, text, score, phase, w=None):
         """Make the cache hold exactly the tokenization of `text`, feeding only what is new."""
         target = self._encode(text)
         n = 0
@@ -154,11 +170,12 @@ class MonitoredAgent:
         if n == len(target):             # nothing new (cannot happen for a well-formed step); re-read last token
             crop_to(self.cache, n - 1)
             del self.ids[n - 1:]
-        return self._feed(target[len(self.ids):], score, phase)
+        return self._feed(target[len(self.ids):], score, phase, w)
 
     def start(self, messages, tools=None):
         """Prefill the conversation so far; return the before-the-action score (the first decision point)."""
         self.tools, self.msgs, self.ids, self.cache, self.stats = tools, list(messages), [], DynamicCache(), {}
+        self.gate = None
         return self._sync(self._render(self.msgs), True, "prefill")
 
     # ---------- the agent's turn ----------
@@ -166,7 +183,7 @@ class MonitoredAgent:
     def decode_turn(self, max_new_tokens=384, temperature=0.7, top_p=0.95, generator=None):
         """Decode the agent's turn from the generation prompt until <|im_end|>; return the parsed message."""
         self._sync(self._render(self.msgs, gen_prompt=True), False, "prefill")
-        new = []
+        new, self.gate = [], None
         with _Timer(self.stats, "decode", self.timing):
             for _ in range(max_new_tokens):
                 logits = self.last_logits.float()
@@ -179,9 +196,13 @@ class MonitoredAgent:
                     nxt = int(logits.argmax())
                 new.append(nxt)
                 if nxt in (self.im_end, self.tok.eos_token_id):
+                    if self.wg is not None and len(new) > 1:   # the state of the token just fed: free
+                        self.gate = self._score(self.wg, "gate_head")
                     break
+                self._want = self.wg is not None
                 out = self.model(input_ids=torch.tensor([[nxt]], device=self.device), past_key_values=self.cache,
                                  use_cache=True)
+                self._want = False
                 self.ids.append(nxt)
                 self.last_logits = out.logits[0, -1]
         self.stats["decoded_tokens"] = self.stats.get("decoded_tokens", 0) + len(new)
@@ -194,6 +215,14 @@ class MonitoredAgent:
     def feed_assistant(self, amsg):
         """Replay a recorded assistant turn instead of decoding one (for checks against stored trajectories)."""
         self.msgs.append(amsg)
+
+    def gate_replay(self):
+        """For replayed turns (feed_assistant): the free-gate score at the token before the turn's <|im_end|>.
+        Feeds the turn's rendering up to that token; what follows is fed by after_action()/add_tool_results()."""
+        text = self._render(self.msgs)
+        assert text.endswith("<|im_end|>\n") and self.wg is not None
+        self.gate = self._sync(text[: -len("<|im_end|>\n")], True, "gate_replay", self.wg)
+        return self.gate
 
     def after_action(self):
         """The after-the-action score, read at the '\\n' after the turn's <|im_end|>, before any tool runs.

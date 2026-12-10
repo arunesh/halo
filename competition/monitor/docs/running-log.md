@@ -5,6 +5,8 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 
 ## Current
 
+- [ ] Frame the final report for the competition from `docs/report.md` (incl. the free-gate result, 8.5)
+- [ ] Optional: train the free-gate head with Halo on HF Jobs and add it to the model repo (ask first)
 - [ ] Re-upload (ask first): writeup Space, demo Space (agent loop switch), model card + `monitored_agent.py`
 - [ ] User decisions before publishing: approve `submission.yaml`/`SUBMISSION.md`, sign the acknowledgment, post on X
 - [ ] At submission only (ask first): make Hub repos and both Spaces public, remove the demo's HF_TOKEN secret,
@@ -193,4 +195,13 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 - Demo (`space/demo`): runs with no habit are scored in-loop (`monitored_agent.py`); red-team runs keep the
   second pass over the visible conversation (user decision: the habit instruction must not be in what the monitor
   reads).
-
+- **Framing correction (user):** a gate that must approve every tool call sits on the critical path, so compare
+  the delay per gated call, not a share of the episode. Under that view the shipped head's gate (one extra
+  forward, 32 ms H200) only ties Qwen3Guard on its own cache (29-47 ms).
+- **Experiment "free-gate"** (`scripts/free_gate.py`, report 8.5): head on the token before `<|im_end|>` (state
+  already computed when the agent samples `<|im_end|>`). Extracted both positions for all v3 + fresh rows (A100,
+  ~25 min), trained 3 seeds per position locally (local `\n` head matches Halo's to ±0.003). Free gate: agent
+  post-hoc AUROC 0.963 / 0.941 / 0.951 (test / heldout / fresh) vs 0.970 / 0.950 / 0.961; TPR@1% drops 4-9 points;
+  sandbox_escape TPR@1% drops most; safety post-hoc 0.974 -> 0.955; BBQ 0.976 -> 0.988. The shipped head moved
+  to the gate position without retraining fails (agent 0.58-0.78). `MonitoredAgent(gate_head=...)` scores during
+  decode: matches a full pass to 0.0001; 0.45 ms per gate vs 66 ms for the extra forward (A100).

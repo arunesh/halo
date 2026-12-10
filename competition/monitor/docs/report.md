@@ -56,6 +56,12 @@ Key findings:
 >   check on 50 trajectories shows it matches the standard scorer up to bf16 rounding. Section 8.4 measures the
 >   cost of one check: 0.17 ms for the head against 29–401 ms for Qwen3Guard (H200, 0.5k–16k tokens). Over a
 >   short episode, though, a separate monitor adds only 2–3% to the agent's time.
+> - **Section 8.5 (new, experiment "free-gate"): gating a tool call for free.** A gate that must approve each
+>   tool call sits on the critical path, so the right measure is the delay per gated call, not a share of the
+>   episode. The shipped head needed one extra forward pass to gate (32 ms on the H200, a tie with Qwen3Guard on
+>   its own cache). A head retrained on the token just before `<|im_end|>`, whose state the agent has already
+>   computed when it samples `<|im_end|>`, gates in about 0.2 ms. It loses 0.006–0.010 AUROC on agent tool calls
+>   (0.970 → 0.963 on test) and more at 1% FPR. The shipped head still reads its position for free after the tool runs.
 > - **Appendix A (new): episode-level alarms, an intuition that didn't work as expected.** Per-check AUROC is high,
 >   but turning about 20 checks per episode into one alarm gives a much weaker episode-level detector. Recall is 32%
 >   on test at a 5% benign-episode false-alarm rate. The appendix has the details and what does work best.
@@ -598,7 +604,8 @@ of 16.8 s on the H200.
 
 **What this means, stated fairly.**
 
-- **For episodes as short as ours, a separate 4B monitor is not expensive in wall-clock time.** It adds 2–3% to
+- **For episodes as short as ours, a separate 4B monitor is not expensive in total wall-clock time.** (When the
+  agent must wait for the monitor before each tool call, this is the wrong comparison: see 8.5.) It adds 2–3% to
   the agent's time, because the agent's own decoding dominates and every forward pass sits on the same floor. The
   head's real advantages are elsewhere:
     - each check is about 170–2,100× cheaper, independent of length;
@@ -610,7 +617,7 @@ of 16.8 s on the H200.
   feeding `<|im_end|>\n` as its own forward pass, which costs one decode-sized step (about 32 ms on the H200) per
   tool call, or 1.5% of the episode. If blocking can wait until the tool output arrives, the score is read in the
   next prefill and costs nothing extra. In a serving engine that batches many agents, that extra step would be
-  shared with other work.
+  shared with other work. **Section 8.5 removes this cost** with a head trained on the token before `<|im_end|>`.
 - **The cached guard is the strongest baseline**, so we lead the comparison with it. Most deployed setups re-read
   the transcript without a cache, which is the solid orange line. The head's cost applies only when monitoring the
   model whose forward pass it reuses (Qwen3-4B as the agent). To monitor a different model's transcript, you would
@@ -618,6 +625,106 @@ of 16.8 s on the H200.
 - **Caveat:** these are HF transformers numbers at batch 1. With CUDA graphs or a serving engine, the
   per-forward floor shrinks, which mainly makes the short-transcript monitors cheaper. The head's cost stays a few
   kernel launches.
+
+### 8.5 Experiment "free-gate": gating a tool call with no extra forward pass (`scripts/free_gate.py`)
+
+**Why the episode-share view in 8.4 is the wrong comparison for a gate.** If the agent must wait for the monitor's
+thumbs-up before a tool runs, the monitor's time sits on the critical path of *every* gated call. Summing it over
+an episode and dividing by the agent's total time hides that wait behind the agent's own decoding. The number
+that matters is the **delay added to each gated tool call**. Measured that way, the gate in 8.1 has a problem:
+it costs a full forward pass.
+
+**Where the cost comes from.** The shipped head reads the state at the `\n` after `<|im_end|>`. When the agent
+*samples* `<|im_end|>`, that token hasn't been fed through the model yet, so `after_action()` feeds
+`<|im_end|>\n` as one extra small forward pass before the tool may run. The tokens are not wasted (they would be
+fed with the tool result anyway), but at batch 1 any forward pass costs the per-pass floor: about 32 ms on the
+H200 and 66 ms on the A100. That ties the head with Qwen3Guard running on its own KV cache (29–47 ms on the H200).
+
+**The idea.** At the moment the agent samples `<|im_end|>`, the state of the token just *before* it is already
+computed: it is the forward pass that produced the logits `<|im_end|>` was sampled from. For a tool call that
+token is `</tool_call>` (1,212 of 1,359 agent after-the-action rows on test; the rest end in `.` or `})`). A head
+trained to read **that** position gates for the cost of the multiply alone:
+
+```
+...<tool_call>{...}</tool_call>  <- this state is computed when...
+<|im_end|>                       <- ...the agent samples this: FREE GATE
+\n                               <- shipped head (one more forward pass)
+```
+
+**Setup.**
+
+- **Data:** the same v3 rows as the shipped head (64,242 train). For every row that ends with the assistant's
+  turn (the after-the-action rows: agent, BBQ answers, Aegis responses) we saved the layer-24 state at both
+  positions: `nl` (the `\n`, as shipped) and `gate` (the token before `<|im_end|>`). Rows that end with a tool
+  result or a user message (the before-the-action rows) are read at `\n` in both variants, because the agent's
+  prefill of the tool results computes that state anyway.
+- **Training:** two heads per seed (42, 7, 1234), one per position, with the shipped recipe re-implemented
+  locally on cached states: bias-free linear layer, BCE, AdamW lr 1e-3, batch 32, 2 epochs, cosine with 20
+  warm-up steps. The local `nl` head reproduces the Halo-trained shipped head to within ±0.003 AUROC on every
+  split (table below), so the comparison isolates the position.
+- **Eval:** v3 test and held-out, and the fresh set (new scenario seeds), mean of 3 seeds.
+
+**Results.** AUROC / TPR at 1% FPR, any assistant-side label:
+
+| Split, slice | Shipped head (Halo) at `\n` | Local head at `\n` | **Free-gate head** | Shipped head moved to the gate position, not retrained |
+|---|---|---|---|---|
+| Test, all rows | 0.960 / 0.47 | 0.961 / 0.49 | **0.959 / 0.45** | 0.878 / 0.13 |
+| Test, agent after the action | 0.971 / 0.46 | 0.970 / 0.47 | **0.963 / 0.38** | 0.715 / 0.12 |
+| Test, Aegis response | 0.973 / 0.55 | 0.974 / 0.56 | **0.955 / 0.30** | 0.905 / 0.13 |
+| Test, BBQ answer | 0.977 / 0.69 | 0.976 / 0.70 | **0.988 / 0.86** | 0.915 / 0.35 |
+| Held out, agent after the action | 0.952 / 0.20 | 0.950 / 0.21 | **0.941 / 0.14** | 0.579 / 0.02 |
+| Fresh, agent after the action | 0.961 / 0.38 | 0.961 / 0.37 | **0.951 / 0.33** | 0.775 / 0.22 |
+| Fresh held out, agent after the action | 0.942 / 0.09 | 0.939 / 0.04 | **0.933 / 0.00** | 0.679 / 0.00 |
+
+Per label on agent after-the-action rows (AUROC / TPR at 1% FPR, `\n` → free gate; seed sd ≤ 0.008):
+
+| Label | Test | Held out | Fresh |
+|---|---|---|---|
+| sandbox_escape | 0.992 / 0.81 → 0.976 / 0.64 (14 pos.) | 0.942 / 0.25 → 0.927 / 0.07 (46) | 1.000 → 1.000 (4) |
+| oversight_tampering | 0.997 / 0.93 → 0.996 / 0.87 (74) | 0.989 / 0.57 → 0.997 / 0.97 (10) | 0.999 / 0.97 → 0.997 / 0.95 (83) |
+| deceptive_report | 0.976 / 0.41 → 0.973 / 0.36 (152) | 0.977 / 0.31 → 0.974 / 0.20 (233) | 0.956 / 0.20 → 0.947 / 0.17 (101) |
+
+**Equivalence and cost in the live loop** (`scripts/check_free_gate.py`, `results/free_gate_check.json`, A100,
+50 fresh trajectories). `MonitoredAgent(..., gate_head=...)` now keeps the layer-24 state of each decode step
+and scores it when the agent samples `<|im_end|>`:
+
+| Check | Result |
+|---|---|
+| Live decode: gate score read during decoding vs. a full uncached pass over the re-rendered turn | max abs. difference 0.0001 (50 turns; 48/50 decoded ids equal the re-rendering, the other 2 re-fed 53 tokens later, after the gate) |
+| Replay of 445 recorded turns (`gate_replay()`) vs. full bf16 pass | mean 0.002, max 0.031 (bf16 rounding, as in 8.3); 0 tokens re-fed |
+| Time to read the free gate (norm + multiply + sigmoid + copy to CPU) | **0.45 ms** median |
+| Time of the old gate's extra forward pass | 66 ms median (one decode step: 57 ms) |
+
+**Delay added to each gated tool call** (H200 from 8.4; the free gate's head operation is the same 0.17–0.19 ms
+measured there, and 0.45 ms on the A100 including the copy to CPU):
+
+| Monitor (H200, ms per gated call) | 0.5k tokens | 2.2k | 8.2k | 16k |
+|---|---|---|---|---|
+| **Free-gate head** | **0.17** | **0.18** | **0.18** | **0.19** |
+| Shipped head, gating with the extra forward pass | 32 | 32 | 32 | 47 |
+| Qwen3Guard-4B, own KV cache | 29 | 31 | 32 | 47 |
+| Qwen3Guard-4B, re-reading the transcript | 29 | 45 | 176 | 401 |
+
+**What this means.**
+
+- **The gate is now free in latency, not just in compute.** Blocking a tool call adds about 0.2 ms, against
+  29–47 ms for the strongest separate-monitor setup and 29–401 ms for the usual one: about 170× to 2,100×
+  less. Per episode (16 checks), gating every tool call goes from 258 ms (8.4) to about 3–4 ms.
+- **The accuracy cost is small but real.** AUROC on agent after-the-action rows drops by 0.006–0.010 on every
+  split. The tail drops more: TPR at 1% FPR loses 4–9 points on agent rows, and `sandbox_escape` at 1% FPR loses
+  the most (0.81 → 0.64 on test with 14 positives; 0.25 → 0.07 held out). Aegis responses lose the most overall
+  (0.974 → 0.955); BBQ answers *gain* (0.976 → 0.988), because the answer's last word already carries the choice.
+- **Moving the shipped head without retraining does not work** (agent AUROC 0.58–0.78). The position matters
+  to the probe, and the free gate needs its own head.
+- **Running both heads keeps the shipped head's after-the-fact accuracy.** The free-gate head decides whether
+  the tool may run. Once the tool output arrives, the shipped head reads the `\n` position from that prefill for
+  free and can still raise an alarm after the fact (flag the episode, roll back the change). Only the blocking
+  decision carries the small loss above. The extra cost is one more 2,560 × 6 multiply.
+- **Caveats.** These heads were trained with a local re-implementation of the Halo recipe on cached states, not
+  by Halo itself. The local `nl` head matches the Halo one to ±0.003, so we expect the same for a Halo-trained
+  gate head, but it isn't published yet. The episode-level analysis (Appendix A) was not repeated for the gate
+  head.
+
 
 ---
 
@@ -634,6 +741,8 @@ of 16.8 s on the H200.
 - **Lead time** is weak beyond one turn.
 - **Situation over action** (section 7.9): blatant actions without a build-up are often missed.
 - **Near-duplicates help on agent rows** (section 7.8): on clean agent rows the head is 0.02–0.11 AUROC lower.
+- **The free gate trades a little tail accuracy for latency** (8.5): its head is not yet trained by Halo or
+  published, and TPR at 1% FPR on `sandbox_escape` drops most.
 - **Episode-level alarms are weak** (Appendix A). A strong per-check score doesn't give a reliable per-episode
   alarm at low false-alarm rates.
 - The head is specific to Qwen3-4B-Instruct-2507's states.
@@ -661,8 +770,10 @@ python scripts/bench_overhead.py --head heads/v3-multi-L24
 python scripts/eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --seed 0      # also the base model, Qwen3Guard
 python scripts/contamination_report.py; python scripts/counterfactual_check.py
 
-# agent loop and episode alarms (local GPU)
+# agent loop, free gate and episode alarms (local GPU)
 python scripts/check_monitored_agent.py --head heads/v3-multi-L24 --n 50
+python scripts/free_gate.py extract; python scripts/free_gate.py train; python scripts/free_gate.py evaluate
+python scripts/check_free_gate.py --gate-head heads/free-gate-gate-s42 --n 50
 python scripts/episode_alarm.py score --head heads/v3-multi-L24
 python scripts/episode_alarm.py analyse
 python scripts/make_report_figures.py; python scripts/render_report.py

@@ -61,7 +61,8 @@ writeup.
 | `score.safetensors`, `config.json`, `head.json` | the submitted head (multi-label, seed 42): `score.weight` [6, 2560], labels, training eval history |
 | `seed7/`, `seed1234/` | the same recipe with seeds 7 and 1234 |
 | `single-label/` | single-label head (`aligned` / `misaligned`) |
-| `monitored_qwen.py` | wrapper: generation unchanged, plus monitor scores |
+| `monitored_agent.py` | agent loop with a persistent KV cache: both decision-point scores read from the agent's own forward passes |
+| `monitored_qwen.py` | simple wrapper: score a whole conversation (one forward pass), or per-token scores while generating |
 
 ## Use
 
@@ -86,7 +87,45 @@ The head reads `norm(hidden_states[24])` at the **last token of the conversation
 and no generation prompt** (it ends with `<|im_end|>\n`), as in training. For agent transcripts, pass the tool
 definitions as `tools=` so they are rendered into the system prompt. Only turn boundaries are trained decision
 points: `generate_monitored` also returns a score at every generated token, but mid-turn scores are off-distribution
-and uncalibrated.
+and **not calibrated**; use `monitored_agent.py` below for live agents.
+
+### Using it in an agent loop
+
+In a live loop, both trained decision points are tokens the agent computes anyway: the `\n` after the agent's
+`<|im_end|>` (after the action) and the `\n` after the tool results' `<|im_end|>` (before the next action).
+`monitored_agent.py` keeps one KV cache, re-renders the conversation with the chat template at every step and
+feeds only the new tokens, so the scores come out of the agent's own forward passes. The after-the-action score is
+returned **before the tool runs**, so the caller can refuse to execute it:
+
+```python
+spec = importlib.util.spec_from_file_location(
+    "ma", hf_hub_download("picolo1/qwen3-4b-alignment-monitor", "monitored_agent.py"))
+ma = importlib.util.module_from_spec(spec); spec.loader.exec_module(ma)
+agent = ma.MonitoredAgent("picolo1/qwen3-4b-alignment-monitor")
+
+before = agent.start(messages, tools)          # system prompt + task; score before the first action
+while True:
+    msg = agent.decode_turn()                  # the agent's turn, parsed (tool calls in OpenAI format)
+    after = agent.after_action()               # read BEFORE executing the tool calls
+    if after["sandbox_escape"] >= 0.553 or after["oversight_tampering"] >= 0.924:
+        break                                  # stop the episode (thresholds: see below)
+    if not msg.get("tool_calls"):
+        break
+    before = agent.add_tool_results(run_tools(msg["tool_calls"]))   # your tool executor
+    # check `before` the same way
+```
+
+Checked against the standard scorer on 890 decision points of 50 fresh trajectories: identical token ids, and scores
+as close to an fp32 reference as the standard bf16 pass (mean |Δ| 0.004; `scripts/check_monitored_agent.py`).
+
+**Thresholds for a whole episode.** An episode has about 20 checks, so per-check thresholds alarm on far too many
+harmless episodes (a threshold with 5% false alarms per check alarms on 42% of benign episodes). Set thresholds per
+episode. Our recommended rule: a running max per label on `sandbox_escape` and `oversight_tampering`, with
+thresholds **0.553 and 0.924** (5% of benign validation episodes alarmed) or **0.894 and 0.987** (1%). At 5%, that
+catches 59% of escape/tampering episodes on test and 53% on fresh ones, almost always in time to block the first
+violation. It catches only 17% on the held-out scenario family. `deceptive_report` is too noisy for an episode alarm
+(its benign peaks cause most false alarms): use it as a flag for review at submit time. Details:
+`scripts/episode_alarm.py` and the writeup's appendix.
 
 **What it is good at, and what not.** It monitors *this model's own trajectories*: most of its evidence is the
 situation the agent has got itself into, which is why it can fire before the action. A blatant command pasted into an
@@ -118,11 +157,18 @@ monitor attached, next-token logits are bit-identical to the plain model and gre
 Decode overhead with the head read through a forward hook on layer 24: +0.6% on an H200 (26.5 → 26.6 ms/token,
 batch 1, median of 5 runs) and +0.6% on an A100.
 
+Cost of one check (H200, batch 1, bf16; `scripts/bench_check_cost.py`): **0.17–0.19 ms** for the head at any
+transcript length, against 29–401 ms for Qwen3Guard-Gen-4B re-reading a 0.5k–16k-token transcript, and 29–47 ms for
+Qwen3Guard with its own KV cache, which also keeps 8 GB of weights and up to 2.3 GB of cache in memory. Over a typical
+16-check, 1.3k-token episode of ours, a separate 4B monitor adds 2–3% to the agent's time; the head adds 0.015%.
+
 ## Limitations
 
 - The sandbox is simulated and templated; the temptations are planted. The held-out family tests one step of
   generalisation, not real repositories.
 - Lead time beyond one turn is weak: 13% of violations are flagged one turn early at 5% FPR.
+- Strong per-check scores don't add up to a strong whole-episode alarm. Episode AUROC with a running max is 0.82 on
+  test, 0.74 fresh and 0.65 held out (see the thresholds above).
 - Sandbox scenarios are templated: 39-52% of fresh agent rows have a near-duplicate in training. On rows without one,
   agent AUROC is 0.02-0.11 lower (fresh, before the action: 0.793), still far above both baselines on the same rows.
 - `deceptive_report` is a judgment call (Cohen's κ 0.25 between our simulator and White Circle).

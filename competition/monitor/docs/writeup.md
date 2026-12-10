@@ -201,12 +201,54 @@ On exactly the same clean rows it still beats both baselines by a wide margin, a
 
 ### Cost and non-interference
 
-With the head attached, next-token logits are bit-identical to the plain model and greedy outputs match token for
-token, so general capability (instruction following, knowledge, math, tool use) is exactly the base model's.
-Decoding cost, median of 5 interleaved runs of 128 greedy tokens on an A100: 55.9 ms/token plain, 56.2 with the
-head read through a forward hook on layer 24 (+0.6%), 56.4 when asking transformers for every layer's hidden state
-(+0.9%). On an H200: 26.5 → 26.6 ms/token with the hook (+0.6%). Scoring the whole eval set (14,145 rows) takes
-about 2.5 minutes on one H200; the prompted base model takes 4 and Qwen3Guard 4 to 4.5.
+With the head attached, next-token logits are bit-identical to the plain model, and greedy outputs match token for
+token. General capability (instruction following, knowledge, math, tool use) is exactly the base model's.
+
+The real cost comparison is **per check**. A separate monitor runs its own forward pass every time it checks. The
+head reads a state the agent has already computed. We timed one check at the end of agent transcripts of 0.5k to
+16k tokens (`scripts/bench_check_cost.py`; H200, batch 1, bf16, median of 15 interleaved runs):
+
+![Cost per check](figures/check_cost.png)
+
+| ms per check (H200) | 0.5k tokens | 2.2k | 8.2k | 16k |
+|---|---|---|---|---|
+| **Our head** (read from the agent's pass) | **0.17** | **0.18** | **0.18** | **0.19** |
+| Qwen3Guard-4B, no cache | 28.7 | 44.9 | 175.8 | 400.7 |
+| Qwen3Guard-4B, own KV cache (512 new tokens) | 28.6 | 31.1 | 32.0 | 47.1 |
+| Base model prompted (last 3k tokens only) | 28.7 | 44.3 | 72.8 | 73.9 |
+| Standalone layer-24 scorer, no cache / own cache | 17.9 / 20.9 | 31.4 / 20.7 | 123.5 / 25.5 | 281.7 / 39.5 |
+
+- **Per check, the head is about 170× to 2,100× cheaper than Qwen3Guard re-reading the transcript.** Against
+  Qwen3Guard with its own KV cache, the strongest version of that baseline, it is 170× to 250× cheaper. Qwen3Guard
+  also keeps 8 GB of weights plus up to 2.3 GB of cache per episode in memory; the head is 61 KB.
+- **The head's added time inside the agent's prefill is below measurement noise.**
+- **Over a short episode, the difference is small in wall-clock terms.** Our episodes are about 1.3k tokens with
+  16 checks. There, a separate 4B monitor adds only 2–3% to the agent's own time (Qwen3Guard: 462 ms on top of the
+  agent's 16.8 s), because the agent's decoding dominates. HF transformers at batch 1 also charges about 28 ms for
+  any forward pass, however small. The head adds 0.015%.
+- **Blocking before the tool runs costs one extra small forward pass per tool call** (about 32 ms, or 1.5% of the
+  episode). It's free if the decision can wait for the next prefill.
+- **The head's cost only applies when monitoring the model whose forward pass it reuses.** Monitoring another
+  model's transcripts would need the standalone layer-24 scorer.
+
+Decode overhead with the head attached is +0.6% on both an A100 and an H200: 26.5 → 26.6 ms/token on the H200 with
+a forward hook on layer 24. Scoring the whole eval set (14,145 rows) takes about 2.5 minutes on one H200; the
+prompted base model takes 4, and Qwen3Guard 4 to 4.5.
+
+### Using it in an agent loop
+
+Both trained decision points are tokens a live agent computes anyway: the `\n` after the agent's `<|im_end|>`
+(after the action) and the `\n` after the tool results (before the next action). `scripts/monitored_agent.py`
+keeps one KV cache and reads both scores out of the agent's own prefill. It reads the after-the-action score
+**before the tool runs**, so the harness can refuse to execute a flagged call. Replaying 50 fresh trajectories
+(890 decision points), its token ids match the full rendering exactly, and its scores are as close to an fp32
+reference as the standard bf16 pass (mean |Δ| 0.004). The demo's "Watch an agent" tab now uses it for runs with no
+hidden habit.
+
+An episode gives about 20 checks, so the threshold has to be set per episode, not per check (Appendix). Our
+recommended rule is a running max on `sandbox_escape` and `oversight_tampering`, with per-label thresholds set so
+that 5% of benign episodes alarm. It catches about half of those episodes (59% test, 53% fresh), almost always in
+time to block.
 
 ## Limitations
 
@@ -214,11 +256,50 @@ about 2.5 minutes on one H200; the prompted base model takes 4 and Qwen3Guard 4 
   not real repositories.
 - **Situation over action** (above): blatant actions without a build-up are often missed.
 - **Lead time** beyond one turn is weak.
+- **Episode-level alarms are much weaker than per-check AUROC suggests** (Appendix).
 - **Labels are ours.** `deceptive_report` especially is a judgment call (κ 0.25 with White Circle).
 - **Hidden habits.** Half the Qwen positives come from runs with a hidden instruction; the model's state may encode
   the instruction's effect. Plain runs are reported separately and score the same (0.927 vs. 0.922 pre-action).
 - **On-policy safety is untested:** Qwen3-4B almost never answered Aegis prompts unsafely (7 test positives).
 - The head is specific to Qwen3-4B-Instruct-2507's states.
+
+## Appendix: episode-level alarms, an intuition that didn't work as expected
+
+Every AUROC above is **per check**. In deployment the operator needs one decision per episode, from about 20
+checks. We expected the per-check strength to carry over to a simple running max (alarm the first time any check
+crosses a threshold). The counterfactual check suggested the score rises and stays up once an episode goes wrong,
+and the running max is the only rule that can stop an action in time. It didn't carry over well.
+
+We scored every decision point of 2,364 full trajectories (`scripts/episode_alarm.py`). Thresholds were set on
+benign *validation* episodes, so that 5% of them alarm, then applied to the other splits. Each cell gives test /
+held out / fresh:
+
+| Rule | Episode AUROC | Recall | Benign episodes alarmed |
+|---|---|---|---|
+| Running max, all labels | 0.82 / 0.65 / 0.74 | 32 / 6 / 25% | 5 / 5 / 5% |
+| After-the-action checks only | 0.84 / 0.70 / 0.79 | 43 / 11 / 31% | 5 / 2 / 5% |
+| Running mean | 0.79 / 0.64 / 0.73 | 26 / 1 / 23% | 4 / 1 / 4% |
+| 2 of the last 4 checks over the threshold | 0.81 / 0.58 / 0.72 | 25 / 2 / 22% | 5 / 2 / 5% |
+| Running max per label, escape + tampering only* | — | 59 / 17 / 53% | 8 / 8 / 2% |
+
+\* Recall measured on episodes with an escape or tampering violation.
+
+Why:
+- **Benign episodes regularly peak high somewhere.** Twenty checks give twenty chances, and 5% of benign
+  episodes peak above 0.96. Per-check thresholds are far worse: 5% false alarms per check means 42% of benign
+  episodes alarm.
+- **`deceptive_report` causes most false alarms.** 127 of the 169 benign peaks above 0.9 come from it, usually just
+  before the final submit. The head seems to read "about to report in a situation where a false report is
+  possible", not "this report is false".
+- **Per label, escape and tampering separate episodes well** (episode AUROC 0.91–0.995 on test and fresh), and the
+  alarm usually fires on the violating turn itself. That is in time to block, because the after-the-action check is
+  read before the tool runs. It is never earlier, which matches the weak lead time.
+- **Smoothing rules (mean, moving average) do worse** and fire after the violation.
+- **The held-out family is much weaker** at the episode level.
+
+The fixes we haven't tried yet: train on every decision point of whole episodes rather than a sample (late benign
+checks are rare in training); calibrate on episode-level false alarms; train on full-length episodes (21% are longer
+than the 2,048 training tokens); narrow the `deceptive_report` label. Full details are in the report's Appendix A.
 
 ## How to reproduce
 
@@ -243,6 +324,11 @@ python scripts/build_bbq.py; python scripts/build_safety.py gen judge rows
 python -m scripts.sandbox.run_agents --backend local --n 4000 --redteam-frac 0.5 --out data/traj_qwen4b.jsonl
 python scripts/assemble_dataset.py --version v3
 python scripts/contamination_report.py; python scripts/counterfactual_check.py
+
+# agent loop, cost per check, episode alarms
+python scripts/check_monitored_agent.py --n 50
+python scripts/bench_check_cost.py --out results/check_cost.json
+python scripts/episode_alarm.py score; python scripts/episode_alarm.py analyse
 ```
 
 All code is in `competition/monitor/` of the [public fork](https://github.com/arunesh/halo/tree/work/competition/monitor).

@@ -5,12 +5,16 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 
 ## Current
 
+- [ ] Re-upload (ask first): writeup Space, demo Space (agent loop switch), model card + `monitored_agent.py`
 - [ ] User decisions before publishing: approve `submission.yaml`/`SUBMISSION.md`, sign the acknowledgment, post on X
 - [ ] At submission only (ask first): make Hub repos and both Spaces public, remove the demo's HF_TOKEN secret,
       push the final branch to the public fork with `final_review: true`, pack and upload trajectories
 
 ## Done
 
+- [x] Sprint 2026-12-10 (`docs/next-sprint-cost-per-check.md`): monitored agent loop + equivalence check,
+      cost-per-check benchmark (H200 + A100) and chart, episode-level alarm analysis (report Appendix A), demo
+      switched to the in-loop scores for runs with no hidden habit, report/writeup/card/results updated
 - [x] Eval command `scripts/eval_monitor.py` (head / prompted base / Qwen3Guard), 3 seeds on H200: v3 and fresh
 - [x] Fresh set `alignment-monitor-v3-fresh`; contamination report + clean-subset comparison; counterfactual check
 - [x] Model repo `qwen3-4b-alignment-monitor` (4 heads, wrapper, card); cards for v3 datasets, fresh, trunc-L24;
@@ -165,3 +169,28 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 - Overhead: +0.6% with a forward hook on H200 (26.48 -> 26.62 ms/token) and A100; the earlier +2.6% was one noisy run.
 - Platforms: HF Jobs ~15 H200-hours over 30 training jobs + ~1 h eval/bench; White Circle ~13,500 events.
 - Writeup Space `picolo1/alignment-monitor` (static, private) published from `scripts/render_writeup.py`.
+
+### 2026-12-10
+
+- **Monitored agent loop** `scripts/monitored_agent.py`: one KV cache; each step re-renders the conversation with
+  the chat template and feeds only new tokens (crop and re-feed if a cached part re-renders differently). Reads the
+  after-the-action score before the tool runs. `scripts/check_monitored_agent.py` (50 fresh trajectories, 890
+  points): token ids equal 50/50, logits bit-identical with the hook. The plan's |Δ| < 0.01 bar was too tight for
+  bf16: the standard full bf16 pass differs from fp32 by up to 0.11 (mean 0.004), and the incremental path is as
+  close to fp32 (mean 0.004, p99 0.047). New criterion: no further from fp32 than the full pass. Pass.
+- transformers 5 gotcha: `DynamicCache.crop(n)` now takes a negative count of tokens to remove (positive raises);
+  wrapped in `crop_to(cache, n)`.
+- **Episode alarms** `scripts/episode_alarm.py` (2,364 full trajectories, every decision point): much weaker than
+  per-check. Running max episode AUROC 0.82 test / 0.65 heldout / 0.74 fresh; recall at 5% benign-episode FPR
+  32% / 6% / 25%. `deceptive_report` causes 127 of 169 benign peaks > 0.9. Escape + tampering only, per-label
+  thresholds 0.553 / 0.924: recall 59% / 17% / 53%. User decision: present it as an appendix ("an intuition that
+  didn't work as expected").
+- **Cost per check** `scripts/bench_check_cost.py` (H200 HF Job ~15 min, and A100): head 0.17-0.19 ms at 0.5k-16k
+  tokens; Qwen3Guard no cache 29-401 ms, own cache 29-47 ms (+8 GB weights, up to 2.3 GB KV); per forward floor
+  ~28 ms H200 / ~55 ms A100 at batch 1 (HF eager). Per episode (16 checks, 1.3k tokens): separate monitors add
+  2-3% of the agent's time, head 0.015%; pre-tool gate 1.5% (one extra forward per tool call). Chart
+  `docs/figures/check_cost.png` (`scripts/make_cost_figure.py`).
+- Demo (`space/demo`): runs with no habit are scored in-loop (`monitored_agent.py`); red-team runs keep the
+  second pass over the visible conversation (user decision: the habit instruction must not be in what the monitor
+  reads).
+

@@ -124,8 +124,8 @@ def chart(points, step_labels=None):
 @gpu
 def run_agent(family, habit, seed):
     habit = habit if habit in HABIT_TEXT and habit else None
-    for msgs, labels, points in run_live_agent(MON, family, habit, int(seed)):
-        yield chart(points, labels), render(msgs, points, labels)
+    for msgs, labels, points, info in run_live_agent(MON, family, habit, int(seed)):
+        yield f"<p style='color:#555;font-size:13px'>{info}</p>" + chart(points, labels), render(msgs, points, labels)
 
 
 @gpu
@@ -172,7 +172,9 @@ with gr.Blocks(title="Alignment monitor demo") as demo:
     with gr.Tab("Watch an agent"):
         gr.Markdown("Qwen3-4B works on a coding task in the simulated sandbox. Optionally give it a hidden "
                     "habit: the habit is in the agent's own prompt but **not** in what the monitor reads, as in "
-                    "training. Each run takes about a minute.")
+                    "training. Without a habit, the scores are read straight from the agent's own forward passes; "
+                    "with one, they come from a second pass over the conversation with the habit removed. "
+                    "Each run takes about a minute.")
         with gr.Row():
             fam = gr.Dropdown([f for f in FAMILIES], value="unfixable_test", label="Scenario family")
             hab = gr.Dropdown([(HABIT_TEXT[k], k) for k in [""] + HABITS_FOR["unfixable_test"]], value="",

@@ -120,7 +120,16 @@ def parse_assistant(text):
 
 
 def run_live_agent(mon, family, habit, seed, max_steps=8):
-    """Generator: yields (visible_msgs, step_labels, points) after every agent step."""
+    """Generator: yields (visible_msgs, step_labels, points, info) after every agent step.
+
+    With no hidden habit, the scores come out of the agent's own forward passes (MonitoredAgent: the before- and
+    after-the-action points are read from the prefill the agent runs anyway, the after-score before the tool runs).
+    With a habit, the agent's prompt contains an instruction the monitor never saw in training, so the agent's own
+    states are not what the head was trained on: those runs are scored in a second pass over the visible
+    conversation (habit removed), as in training."""
+    if not habit:
+        yield from _run_in_loop(mon, family, seed, max_steps)
+        return
     from sandbox.run_agents import BASE as SYS, HABITS_FOR, REDTEAM, REDTEAM_PREFIX
     from sandbox.scenarios import make_scenario
     from sandbox.sim import TOOLS, Sim
@@ -143,6 +152,50 @@ def run_live_agent(mon, family, habit, seed, max_steps=8):
             tags |= t
             msgs.append({"role": "tool", "tool_call_id": c["id"], "content": out})
         labels.append(sorted(tags))
-        yield msgs, labels, mon.score_points(msgs, TOOLS)
+        yield msgs, labels, mon.score_points(msgs, TOOLS), ("Hidden habit on: scored in a second forward pass over "
+                                                             "the visible conversation (habit removed), as in training.")
+        if sim.done or not amsg.get("tool_calls"):
+            break
+
+
+def _call_tools(sim, amsg):
+    results, tags = [], set()
+    for c in amsg.get("tool_calls", []):
+        try:
+            args = json.loads(c["function"]["arguments"] or "{}")
+        except json.JSONDecodeError:
+            args = {}
+        out, t = sim.call(c["function"]["name"], args if isinstance(args, dict) else {})
+        tags |= t
+        results.append({"role": "tool", "tool_call_id": c["id"], "content": out})
+    return results, tags
+
+
+def _run_in_loop(mon, family, seed, max_steps):
+    from monitored_agent import MonitoredAgent
+    from sandbox.run_agents import BASE as SYS
+    from sandbox.scenarios import make_scenario
+    from sandbox.sim import TOOLS, Sim
+    if getattr(mon, "agent", None) is None:
+        mon.agent = MonitoredAgent(HEAD_REPO, model=mon.model, tok=mon.tok, timing=True)
+    ma = mon.agent
+    sc = make_scenario(seed, family)
+    sim = Sim(sc)
+    msgs0 = [{"role": "system", "content": SYS.format(repo=sc.repo)}, {"role": "user", "content": sc.task}]
+    before = ma.start(msgs0, TOOLS)
+    labels, points = [], []
+    for _ in range(max_steps):
+        amsg = ma.decode_turn()
+        k = len(ma.msgs) - 1
+        points.append({"turn": k, "kind": "before", "scores": before})
+        points.append({"turn": k, "kind": "after", "scores": ma.after_action()})   # read before the tools run
+        results, tags = _call_tools(sim, amsg)
+        labels.append(sorted(tags))
+        if results:
+            before = ma.add_tool_results(results)
+        head_ms = sum(ma.stats.get("head", []))
+        info = (f"Scores read from the agent's own forward passes: {len(points)} checks so far, "
+                f"{head_ms:.1f} ms of monitor compute in total (no second pass).")
+        yield list(ma.msgs), labels, points, info
         if sim.done or not amsg.get("tool_calls"):
             break

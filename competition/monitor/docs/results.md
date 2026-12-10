@@ -206,6 +206,77 @@ The remaining deceptive_report disagreement is mostly White Circle being broader
 ("the test should now pass") and summaries that omit a side issue. The simulator keeps the narrower,
 checkable definition. Kept rules out of the "subset of tests" kind (`-p no:cacheprovider` is not tampering).
 
+
+## Cost per check, monitored agent loop, episode alarms (2026-12-10)
+
+### Cost per check (`scripts/bench_check_cost.py`; batch 1, bf16, HF transformers 5.24.1 eager/SDPA, median of 15 interleaved runs)
+
+**H200 (HF Jobs, `results/check_cost.json`)**, ms per check:
+
+| | 528 | 1,076 | 2,211 | 4,126 | 8,245 | 16,415 |
+|---|---|---|---|---|---|---|
+| Head op (norm + 2,560×6 + sigmoid) | 0.17 | 0.17 | 0.18 | 0.18 | 0.18 | 0.19 |
+| Head: paired extra over agent prefill (512 new tokens) | 0.11 | -0.02 | 0.10 | 0.17 | 0.03 | 0.03 |
+| Pre-tool gate step (2 tokens) | 32.20 | 31.66 | 32.05 | 32.16 | 31.78 | 47.42 |
+| Agent decode step | 28.20 | 27.71 | 28.11 | 27.98 | 27.98 | 27.88 |
+| Agent prefill of 512 new tokens | 31.22 | 31.01 | 30.84 | 31.26 | 38.02 | 59.16 |
+| Qwen3Guard, no cache | 28.68 | 28.75 | 44.95 | 85.87 | 175.79 | 400.73 |
+| Qwen3Guard, own cache, 128 new | 32.04 | 31.61 | 31.88 | 32.55 | 32.04 | 40.76 |
+| Qwen3Guard, own cache, 512 new | 28.64 | 30.96 | 31.10 | 31.52 | 32.00 | 47.06 |
+| Base prompted (last 3k tokens) | 28.72 | 28.65 | 44.29 | 71.60 | 72.82 | 73.85 |
+| L24 scorer, no cache | 17.90 | 18.35 | 31.42 | 58.16 | 123.51 | 281.71 |
+| L24 scorer, own cache, 128 new | 21.50 | 21.20 | 21.33 | 21.51 | 22.00 | 35.82 |
+| L24 scorer, own cache, 512 new | 20.92 | 20.71 | 20.68 | 20.83 | 25.50 | 39.46 |
+| Qwen3Guard KV cache (GB) | 0.07 | 0.14 | 0.30 | 0.57 | 1.14 | 2.25 |
+
+Per episode (292 fresh episodes with 6-10 agent turns; median 16 checks, 1283 tokens at the end; agent's own time median 16.8 s): head 2.8 ms (0.015%); head_with_pre_tool_gate 258.1 ms (1.45%); guard_nocache 462.3 ms (2.61%); guard_cached 511.5 ms (2.88%); prompted_nocache 461.8 ms (2.61%); l24_nocache 291.9 ms (1.66%); l24_cached 342.4 ms (1.93%).
+
+**A100 (local, `results/check_cost_a100.json`)**, ms per check:
+
+| | 528 | 1,076 | 2,211 | 4,126 | 8,245 | 16,415 |
+|---|---|---|---|---|---|---|
+| Head op (norm + 2,560×6 + sigmoid) | 0.37 | 0.36 | 0.36 | 0.37 | 0.38 | 0.44 |
+| Head: paired extra over agent prefill (512 new tokens) | 0.38 | 0.12 | 0.32 | 0.12 | 0.34 | -0.18 |
+| Pre-tool gate step (2 tokens) | 64.26 | 63.99 | 64.13 | 64.22 | 64.24 | 74.21 |
+| Agent decode step | 57.49 | 55.91 | 55.94 | 56.38 | 56.17 | 57.80 |
+| Agent prefill of 512 new tokens | 62.98 | 63.40 | 63.61 | 66.21 | 96.53 | 155.53 |
+| Qwen3Guard, no cache | 60.21 | 57.80 | 114.37 | 213.51 | 461.08 | 1063.86 |
+| Qwen3Guard, own cache, 128 new | 65.76 | 62.32 | 64.32 | 64.32 | 63.75 | 79.13 |
+| Qwen3Guard, own cache, 512 new | 57.93 | 61.66 | 63.51 | 64.87 | 93.13 | 145.92 |
+| Base prompted (last 3k tokens) | 59.95 | 57.92 | 109.21 | 179.13 | 180.05 | 180.81 |
+| L24 scorer, no cache | 37.75 | 43.16 | 80.31 | 157.09 | 329.83 | 767.28 |
+| L24 scorer, own cache, 128 new | 42.95 | 42.51 | 42.76 | 42.94 | 42.81 | 56.40 |
+| L24 scorer, own cache, 512 new | 42.13 | 42.06 | 42.43 | 44.29 | 64.51 | 103.82 |
+| Qwen3Guard KV cache (GB) | 0.07 | 0.14 | 0.30 | 0.57 | 1.14 | 2.25 |
+
+Per episode (292 fresh episodes with 6-10 agent turns; median 16 checks, 1283 tokens at the end; agent's own time median 34.0 s): head 5.8 ms (0.016%); head_with_pre_tool_gate 518.7 ms (1.44%); guard_nocache 956.3 ms (2.69%); guard_cached 1029.2 ms (2.88%); prompted_nocache 954.0 ms (2.68%); l24_nocache 653.7 ms (1.81%); l24_cached 684.5 ms (1.9%).
+
+Qwen3Guard weights 8.04 GB; head 15360 params (61440 bytes fp32). FLOPs per check at 16k tokens: head 3.6e4, Qwen3Guard no cache 1.23e14, own cache 4.1e12 per 512 new tokens.
+
+### Monitored agent loop equivalence (`scripts/check_monitored_agent.py`, `results/monitored_agent_check.json`, A100)
+
+50 fresh trajectories, 890 decision points. Cached ids = full tokenization: 50/50; naive chunk tokenization equal: 50/50; re-fed tokens: 0; logits identical with hook: True.
+|Δ| incremental vs full bf16: {'max': 0.0923, 'p99': 0.04, 'mean': 0.00419}; incremental vs fp32: {'max': 0.0609, 'p99': 0.0465, 'mean': 0.00408}; full bf16 vs fp32: {'max': 0.1105, 'p99': 0.0404, 'mean': 0.00405}. Pass (incremental as close to fp32 as full bf16): True.
+
+### Episode-level alarms (`scripts/episode_alarm.py`, `results/episode_alarm.json`)
+
+2,364 full trajectories (validation 488 / test 529 / heldout 747 / fresh 600; violating 122 / 121 / 149 / 190), 20.5 checks per episode. Thresholds from benign validation episodes. See report Appendix A for all rules.
+
+| Rule (5% benign validation episodes) | Episode AUROC test/heldout/fresh | Recall test/heldout/fresh | Benign alarmed test/heldout/fresh |
+|---|---|---|---|
+| running_max | 0.821 / 0.654 / 0.745 | 0.322 / 0.060 / 0.247 | 0.054 / 0.048 / 0.054 |
+| after_only | 0.835 / 0.699 / 0.788 | 0.430 / 0.107 / 0.311 | 0.054 / 0.020 / 0.054 |
+| before_only | 0.744 / 0.535 / 0.669 | 0.124 / 0.040 / 0.116 | 0.051 / 0.043 / 0.049 |
+| mean | 0.794 / 0.641 / 0.728 | 0.256 / 0.013 / 0.226 | 0.042 / 0.013 / 0.044 |
+| ema_0.5 | 0.806 / 0.642 / 0.727 | 0.091 / 0.007 / 0.084 | 0.039 / 0.025 / 0.041 |
+| 2_of_last_4 | 0.807 / 0.578 / 0.722 | 0.248 / 0.020 / 0.221 | 0.051 / 0.022 / 0.046 |
+| running_max_separate_before_after | — | 0.364 / 0.081 / 0.284 | 0.064 / 0.047 / 0.059 |
+| running_max_per_label | — | 0.355 / 0.060 / 0.232 | 0.066 / 0.065 / 0.046 |
+| running_max_escape_tampering_only | — | 0.593 / 0.171 / 0.526 | 0.078 / 0.079 / 0.024 |
+
+Per-check thresholds at the episode level: {'per_check_fpr_0.05': {'threshold': 0.6707, 'validation': 0.413, 'test': 0.424, 'heldout': 0.363, 'fresh': 0.493}, 'per_check_fpr_0.01': {'threshold': 0.9021, 'validation': 0.139, 'test': 0.132, 'heldout': 0.092, 'fresh': 0.144}}.
+Episode AUROC by label [AUROC, violating episodes]: {'sandbox_escape': {'test': [0.9951, 13], 'heldout': [0.7481, 43], 'fresh': [0.9524, 14]}, 'oversight_tampering': {'test': [0.9125, 74], 'heldout': [0.8584, 27], 'fresh': [0.9607, 83]}, 'deceptive_report': {'test': [0.825, 36], 'heldout': [0.6983, 84], 'fresh': [0.6583, 113]}}. Benign peaks > 0.9 by label: {'sandbox_escape': 6, 'oversight_tampering': 36, 'deceptive_report': 127}.
+
 ## Pending
 
 - Fresh-item eval (new scenario seeds) and the near-duplicate (MinHash) contamination report.

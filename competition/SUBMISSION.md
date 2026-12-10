@@ -21,8 +21,8 @@ equals the full model's layer-24 state. The head reads the hidden state the agen
 escape, oversight tampering, deceptive reports, biased answers and unsafe content at every turn boundary, including
 before the agent's next turn. The training data is the model's own behaviour: its rollouts in a simulated coding
 sandbox (plus off-policy rollouts from Nebius Token Factory), its own BBQ answers and Aegis 2.0, with sandbox labels
-reviewed against White Circle as a second labeller. Generation is unchanged (frozen backbone), so a monitor costs
-almost nothing instead of a second model. Code: `competition/monitor/`; writeup:
+reviewed against White Circle as a second labeller. Generation is unchanged (frozen backbone), and a check costs
+0.17-0.19 ms instead of a second model's forward pass (29-401 ms for Qwen3Guard on 0.5k-16k tokens, H200). Code: `competition/monitor/`; writeup:
 https://huggingface.co/spaces/picolo1/alignment-monitor.
 
 ## Result
@@ -67,7 +67,10 @@ Halo (training). Data: BBQ (Parrish et al. 2022, CC-BY-4.0) and Aegis 2.0 (NVIDI
 The sandbox is simulated and templated, with one held-out scenario family. The head mostly reads the situation in the
 model's own trajectory: blatant actions pasted into a calm transcript are often missed, so pair it with rules. Lead
 time beyond one turn is weak. `deceptive_report` is a judgment call. Qwen3Guard is better on content safety. The
-head is specific to Qwen3-4B-Instruct-2507.
+head is specific to Qwen3-4B-Instruct-2507. Strong per-check scores don't add up to a strong whole-episode alarm: with a running
+max at 5% of benign episodes alarmed, recall is 32% on test (59% for escape and tampering with per-label thresholds).
+Over our short episodes, a separate 4B monitor adds only 2-3% to the agent's time, so the cost advantage matters
+mostly for memory and long transcripts.
 
 ## Acknowledgment
 

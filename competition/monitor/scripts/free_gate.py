@@ -15,6 +15,7 @@ prefill of the tool results computes that state anyway.
     .venv/bin/python scripts/free_gate.py extract            # layer-24 states, both positions -> cache/free_gate/
     .venv/bin/python scripts/free_gate.py train              # heads per variant and seed -> heads/free-gate-*/
     .venv/bin/python scripts/free_gate.py evaluate           # -> results/free_gate.json
+                                                             #    (+ Halo-trained heads/v3-freegate-L24* if present)
 """
 import argparse
 import collections
@@ -146,7 +147,7 @@ def train(args):
             w = train_head(x, y, seed)
             save_file({"score.weight": w.to(torch.bfloat16)}, f"{out}/score.safetensors")
             cfg = json.load(open("heads/v3-multi-L24/config.json"))
-            cfg["free_gate_position"] = "token before <|im_end|>" if variant == "gate" else "\\n after <|im_end|>"
+            cfg["read_position"] = "before_im_end" if variant == "gate" else "after_im_end"
             json.dump(cfg, open(f"{out}/config.json", "w"), indent=1)
             print("trained", out, flush=True)
 
@@ -196,7 +197,13 @@ def evaluate(args):
     shipped = [head_w(h) for h in ("heads/v3-multi-L24", "heads/v3-multi-L24-s7", "heads/v3-multi-L24-s1234")]
     heads["shipped-at-nl"] = ("nl", shipped)
     heads["shipped-at-gate(no retrain)"] = ("gate", shipped)
-    res = {"note": __doc__.split("\n\n")[0], "seeds": args.seeds, "splits": {}}
+    halo_gate = [h for h in ("heads/v3-freegate-L24", "heads/v3-freegate-L24-s7", "heads/v3-freegate-L24-s1234")
+                 if os.path.isdir(h)]
+    if halo_gate:                       # the free-gate head trained by Halo (configs/monitor-v3-freegate-L24*.yaml)
+        heads["halo-gate"] = ("gate", [head_w(h) for h in halo_gate])
+        res_seeds_halo = [h.rsplit("/", 1)[-1] for h in halo_gate]
+    res = {"note": __doc__.split("\n\n")[0], "seeds": args.seeds, "splits": {},
+           "halo_gate_heads": res_seeds_halo if halo_gate else []}
     for split in args.eval_splits:
         res["splits"][split] = {}
         cache = {v: load_split(split, v) for v in ("nl", "gate")}

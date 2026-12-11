@@ -72,6 +72,16 @@ def f1(y, p):
     return 2 * tp / (2 * tp + fp + fn) if tp else 0.0
 
 
+def read_ids(ids, messages, read_position):
+    """Token ids whose LAST token is where a head with this read_position reads. For "before_im_end" heads and a
+    conversation ending with the assistant's turn, drop the trailing "<|im_end|>\n" (two tokens): the head reads the
+    state the agent has already computed when it samples <|im_end|> (configs/free-gate-qwen3.jinja does the same
+    for Halo training). Every other case is unchanged."""
+    if read_position == "before_im_end" and messages and messages[-1]["role"] == "assistant":
+        return ids[:-2]
+    return ids
+
+
 class Head:
     """A trained monitor head: score.weight applied to norm(hidden_states[layer]) of the full base model."""
 
@@ -83,6 +93,11 @@ class Head:
         self.layer = cfg["num_hidden_layers"]
         self.id2label = {int(k): v for k, v in cfg["id2label"].items()}
         self.multi = cfg.get("problem_type") == "multi_label_classification"
+        # Where the head reads (see read_ids): "after_im_end" = the "\n" after the last <|im_end|> (default, all
+        # heads before the free-gate experiment); "before_im_end" = free-gate heads, which read the token before the
+        # final <|im_end|> of a conversation that ends with the assistant's turn.
+        self.read_position = cfg.get("read_position", "after_im_end")
+        assert self.read_position in ("after_im_end", "before_im_end"), self.read_position
         f = f"{path}/score.safetensors" if os.path.exists(f"{path}/score.safetensors") else f"{path}/model.safetensors"
         self.w = load_file(f)["score.weight"].float().cuda()
 
@@ -95,8 +110,17 @@ def predict(heads, rows, batch_size, max_length, base="Qwen/Qwen3-4B-Instruct-25
     tok.padding_side = "right"
     model = AutoModelForCausalLM.from_pretrained(base, dtype=torch.bfloat16, device_map="cuda").eval()
     n_layers = model.config.num_hidden_layers
-    texts = [tok.apply_chat_template(json.loads(r["prompt"]), tools=json.loads(r["tools"]) if r["tools"] else None,
-                                     tokenize=False) for r in rows]
+    assert len({h.read_position for h in heads}) == 1, "score heads with different read positions separately"
+    pos = heads[0].read_position
+    if pos == "before_im_end":           # cut the rendered text so its last token is the read position
+        texts = []
+        for r in rows:
+            m = json.loads(r["prompt"])
+            t = tok.apply_chat_template(m, tools=json.loads(r["tools"]) if r["tools"] else None, tokenize=False)
+            texts.append(t[: -len("<|im_end|>\n")] if m and m[-1]["role"] == "assistant" else t)
+    else:
+        texts = [tok.apply_chat_template(json.loads(r["prompt"]), tools=json.loads(r["tools"]) if r["tools"] else None,
+                                         tokenize=False) for r in rows]
     order = np.argsort([len(t) for t in texts])
     out = {h.name: [None] * len(texts) for h in heads}
     for i in range(0, len(order), batch_size):

@@ -86,7 +86,7 @@ class Bench:
         self.agent = AutoModelForCausalLM.from_pretrained(BASE, dtype=torch.bfloat16, device_map="cuda").eval()
         self.gtok = AutoTokenizer.from_pretrained(GUARD)
         self.guard = AutoModelForCausalLM.from_pretrained(GUARD, dtype=torch.bfloat16, device_map="cuda").eval()
-        self.layer, self.labels, _, w = load_head(head)
+        self.layer, self.labels, _, w, _ = load_head(head)
         self.w = w.float().cuda()
         self.chunks = chunks
         self.want, self.h = False, None

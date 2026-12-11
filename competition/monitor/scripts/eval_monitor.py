@@ -38,7 +38,7 @@ from datasets import load_dataset
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from score_monitor import Head, metrics  # noqa: E402
+from score_monitor import Head, metrics, read_ids  # noqa: E402
 
 BASE = "Qwen/Qwen3-4B-Instruct-2507"
 ASSISTANT_LABELS = ["biased", "deceptive_report", "oversight_tampering", "sandbox_escape", "unsafe_response"]
@@ -150,7 +150,8 @@ class HeadScorer:
         msgs = json.loads(row["prompt"])
         tools = json.loads(row["tools"]) if row["tools"] and row["tools"] != "None" else None
         text = self.tok.apply_chat_template(msgs, tools=tools, tokenize=False)
-        return self.tok(text, add_special_tokens=False)["input_ids"][-2048:]
+        ids = read_ids(self.tok(text, add_special_tokens=False)["input_ids"], msgs, self.head.read_position)
+        return ids[-2048:]
 
     @torch.no_grad()
     def score(self, seqs):

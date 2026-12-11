@@ -28,6 +28,9 @@ class MonitoredQwen:
         self.layer = cfg.num_hidden_layers                     # the truncated backbone's depth = L
         self.id2label = {int(k): v for k, v in cfg.id2label.items()}
         self.multi_label = cfg.problem_type == "multi_label_classification"
+        # "after_im_end" (default): reads the "\n" after the last <|im_end|>. "before_im_end" (free-gate heads):
+        # reads the token before the final <|im_end|> when the conversation ends with the assistant's turn.
+        self.read_position = getattr(cfg, "read_position", "after_im_end")
         trunc = os.path.join(head_path, "truncation.json")
         if base_model is None:
             base_model = json.load(open(trunc))["source_model"] if os.path.exists(trunc) else "Qwen/Qwen3-4B-Instruct-2507"
@@ -57,6 +60,8 @@ class MonitoredQwen:
         or at every token with every_token=True. Pass the agent's tool definitions as `tools`
         (rendered into the system prompt exactly as in training)."""
         text = self.tok.apply_chat_template(messages, tools=tools, tokenize=False)
+        if self.read_position == "before_im_end" and messages and messages[-1]["role"] == "assistant":
+            text = text[: -len("<|im_end|>\n")]                  # free-gate head: its trained position
         ids = self.tok(text, return_tensors="pt", add_special_tokens=False).to(self.model.device)
         probs = self._probs(self.model(**ids, output_hidden_states=True).hidden_states)[0]
         return probs if every_token else {self.id2label[i]: probs[-1, i].item() for i in self.id2label}

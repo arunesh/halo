@@ -22,6 +22,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", required=True, help="local dir or hf://buckets/... checkpoint dir")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--read-position", choices=["after_im_end", "before_im_end"], default="after_im_end",
+                    help="before_im_end for free-gate heads (trained with configs/free-gate-qwen3.jinja)")
     a = ap.parse_args()
     tmp = None
     src = a.ckpt
@@ -35,6 +37,7 @@ def main():
         w = st.get_tensor("score.weight").clone()
     os.makedirs(a.out, exist_ok=True)
     save_file({"score.weight": w}, f"{a.out}/score.safetensors")
+    cfg["read_position"] = a.read_position
     json.dump(cfg, open(f"{a.out}/config.json", "w"), indent=1)
     meta = {"source_checkpoint": a.ckpt, "layer": cfg["num_hidden_layers"], "id2label": cfg.get("id2label"),
             "problem_type": cfg.get("problem_type"), "base_model": "Qwen/Qwen3-4B-Instruct-2507",

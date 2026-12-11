@@ -1,0 +1,30 @@
+# Free-gate monitor head: reads layer 24 at the token before the final <|im_end|> (scripts/free_gate.py, report 8.5)
+model_name_or_path: picolo1/qwen3-4b-it-trunc-L24
+dataset: picolo1/alignment-monitor-v3-multi
+tools_field: tools
+chat_template: /configs/free-gate-qwen3.jinja   # ends an assistant-final row before its <|im_end|> (experiment free-gate)
+force_chat_template: true
+attn_implementation: sdpa
+max_length: 2048
+
+use_peft: false
+unfreeze_layers_patterns: ["score"]   # only the linear head trains; the backbone is frozen
+compute_auc_roc: true
+per_device_train_batch_size: 16
+per_device_eval_batch_size: 32
+gradient_accumulation_steps: 2
+learning_rate: 1.0e-03
+num_train_epochs: 2
+lr_scheduler_type: cosine
+warmup_steps: 20
+seed: 42
+
+output_dir: /outputs/monitor-v3-freegate-L24
+eval_strategy: steps
+eval_steps: 400
+save_strategy: steps
+save_steps: 1000000          # no intermediate saves: the Trainer still saves once at the final step
+save_total_limit: 1
+save_only_model: true
+logging_steps: 10
+report_to: none

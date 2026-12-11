@@ -4,7 +4,7 @@
 oversight tampering, deceptive reports, biased answers and unsafe content from the model's own hidden states:
 often before the model acts.**
 
-Picolo · White Circle Halo post-training competition (track `ft-hf`) · report as of 2026-12-10
+Picolo · White Circle Halo post-training competition (track `ft-hf`) · report as of 2026-12-11
 
 ---
 
@@ -62,6 +62,10 @@ Key findings:
 >   its own cache). A head retrained on the token just before `<|im_end|>`, whose state the agent has already
 >   computed when it samples `<|im_end|>`, gates in about 0.2 ms. It loses 0.006–0.010 AUROC on agent tool calls
 >   (0.970 → 0.963 on test) and more at 1% FPR. The shipped head still reads its position for free after the tool runs.
+> - **Section 8.6 (new): a head is its weights plus the token it reads.** The free-gate head reads one token
+>   earlier than the original head, and read at the wrong token a head is badly wrong (0.97 → 0.72 AUROC). Each
+>   head's `config.json` now records `read_position`, and every scorer follows it. Halo trains the free-gate head
+>   via a custom chat template (`configs/free-gate-qwen3.jinja`). Details: `docs/free-gate-read-position.md`.
 > - **Appendix A (new): episode-level alarms, an intuition that didn't work as expected.** Per-check AUROC is high,
 >   but turning about 20 checks per episode into one alarm gives a much weaker episode-level detector. Recall is 32%
 >   on test at a 5% benign-episode false-alarm rate. The appendix has the details and what does work best.
@@ -724,6 +728,61 @@ measured there, and 0.45 ms on the A100 including the copy to CPU):
   by Halo itself. The local `nl` head matches the Halo one to ±0.003, so we expect the same for a Halo-trained
   gate head, but it isn't published yet. The episode-level analysis (Appendix A) was not repeated for the gate
   head.
+
+### 8.6 Something to consider: a head is its weights *plus* the token it reads (`docs/free-gate-read-position.md`)
+
+With the free-gate head we now have two kinds of head, and they read **different tokens** of the same conversation.
+A score is only meaningful at the token its head was trained on. The full explanation, with every check, is in
+`docs/free-gate-read-position.md`; this section is the summary.
+
+**The two positions.** For a conversation that ends with the agent's tool call:
+
+```
+... </tool_call>   <|im_end|>   \n
+        ^                        ^
+        free-gate head           original head
+        "before_im_end"          "after_im_end"
+```
+
+Rows that end with a tool result or a user message (the before-the-action checks) are read at the `\n` by both.
+
+**How Halo trains at the earlier token.** Halo always reads the last token of a row rendered with the chat
+template. The free-gate configs (`configs/monitor-v3-freegate-L24*.yaml`) point Halo at our own template,
+`configs/free-gate-qwen3.jinja` (`chat_template:` plus `force_chat_template: true`). It is Qwen's template with one
+change: a conversation that ends with the assistant's turn stops before that turn's `<|im_end|>\n`. On 1,500
+validation rows its tokens equal the original tokens minus those two, and are unchanged on every other row. A
+30-step Halo smoke run on an H200 trained normally and saved our template unchanged in its checkpoint.
+
+**The risk.** Until now a head folder held only weights and label names, and every scorer assumed the original
+position: the one-command eval (`eval_monitor.py`), `score_monitor.py`, and the `MonitoredQwen` wrapper in the
+model card. A free-gate head loaded there would be read at the wrong token, and nothing would crash. How wrong that
+is: the original head read at the free-gate token drops from 0.971 to 0.715 AUROC on agent tool calls (0.952 →
+0.579 held out; table in 8.5). Anyone re-running our numbers would have seen a much worse monitor than we report.
+
+**The fix.** Each head's `config.json` now has `read_position`: `after_im_end` (the default when missing, so every
+published head is unchanged) or `before_im_end`.
+
+- `score_monitor.read_ids()` drops the final `<|im_end|>\n` for a `before_im_end` head when the conversation ends
+  with the assistant's turn. The eval command and `score_monitor.predict()` use it.
+- `MonitoredQwen.score()` does the same.
+- `MonitoredAgent(head, gate_head=...)` refuses a free-gate head as the main head, and an original head as the
+  gate.
+- `extract_head.py --read-position before_im_end` writes the field when extracting a Halo checkpoint.
+
+Check on 300 test rows through the standard scoring path: each head's scores match its own stored states to within
+0.07–0.09, which is bf16 batching noise (as in 8.3). Against the other position they differ by up to 0.97–0.999,
+which is what the bug would have looked like.
+
+**What to keep in mind.**
+
+- Keep `config.json` with `score.safetensors` whenever a head is copied or uploaded.
+- Use the free-gate head for the blocking decision, and the original head for after-the-fact alarms on the
+  states that come with the tool result.
+- The "drop two tokens" rule is specific to Qwen3's `<|im_end|>` followed by `\n`; another model's template needs
+  its own check.
+- Before publishing the free-gate head: re-run the eval command on it, add a `free-gate/` folder and a
+  `gate_head=` example to the model card, and copy the updated `monitored_agent.py` and `monitored_qwen.py` to
+  the Hub repo and the demo Space.
 
 
 ---

@@ -65,8 +65,12 @@ def parse_assistant(text):
 
 
 def load_head(path):
-    if not os.path.isdir(path):
-        path = snapshot_download(path, allow_patterns=["config.json", "score.safetensors", "model.safetensors"])
+    if not os.path.isdir(path):         # "user/repo" or "user/repo/subfolder" on the Hub
+        parts = path.split("/")
+        repo, sub = "/".join(parts[:2]), "/".join(parts[2:])
+        pre = f"{sub}/" if sub else ""
+        path = os.path.join(snapshot_download(repo, allow_patterns=[f"{pre}{f}" for f in (
+            "config.json", "score.safetensors", "model.safetensors")]), sub)
     cfg = json.load(open(os.path.join(path, "config.json")))
     for f in sorted(glob.glob(os.path.join(path, "*.safetensors"))):
         with safe_open(f, "pt") as st:
@@ -76,7 +80,8 @@ def load_head(path):
     else:
         raise FileNotFoundError(f"no score.weight in {path}")
     labels = [cfg["id2label"][str(i)] for i in range(len(cfg["id2label"]))]
-    return cfg["num_hidden_layers"], labels, cfg.get("problem_type") == "multi_label_classification", w
+    return (cfg["num_hidden_layers"], labels, cfg.get("problem_type") == "multi_label_classification", w,
+            cfg.get("read_position", "after_im_end"))
 
 
 def crop_to(cache, n):
@@ -104,10 +109,13 @@ class _Timer:
 class MonitoredAgent:
     def __init__(self, head, model=None, tok=None, device="cuda", dtype=torch.bfloat16, timing=False,
                  gate_head=None):
-        self.layer, self.labels, self.multi, w = load_head(head)
+        self.layer, self.labels, self.multi, w, pos = load_head(head)
+        assert pos == "after_im_end", (
+            f"{head} reads before <|im_end|> (a free-gate head): pass it as gate_head=, with an after_im_end head")
         self.wg = None
         if gate_head:
-            gl, glabels, gmulti, wg = load_head(gate_head)
+            gl, glabels, gmulti, wg, gpos = load_head(gate_head)
+            assert gpos == "before_im_end", f"{gate_head} is not a free-gate head (read_position)"
             assert (gl, glabels, gmulti) == (self.layer, self.labels, self.multi), "gate head must match the head"
             self.wg = wg.float().to(self.model.device if model else device)
         self.tok = tok or AutoTokenizer.from_pretrained(BASE)

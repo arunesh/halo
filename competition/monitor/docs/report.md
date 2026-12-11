@@ -60,8 +60,9 @@ Key findings:
 >   tool call sits on the critical path, so the right measure is the delay per gated call, not a share of the
 >   episode. The shipped head needed one extra forward pass to gate (32 ms on the H200, a tie with Qwen3Guard on
 >   its own cache). A head retrained on the token just before `<|im_end|>`, whose state the agent has already
->   computed when it samples `<|im_end|>`, gates in about 0.2 ms. It loses 0.006–0.010 AUROC on agent tool calls
->   (0.970 → 0.963 on test) and more at 1% FPR. The shipped head still reads its position for free after the tool runs.
+>   computed when it samples `<|im_end|>`, gates in about 0.2 ms. Trained with Halo (3 seeds), it loses
+>   0.002–0.009 AUROC on agent tool calls (0.971 → 0.966 on test) and 0–5 points of recall at 1% FPR
+>   (9 on a 23-positive set). The shipped head still reads its position for free after the tool runs.
 > - **Section 8.6 (new): a head is its weights plus the token it reads.** The free-gate head reads one token
 >   earlier than the original head, and read at the wrong token a head is badly wrong (0.97 → 0.72 AUROC). Each
 >   head's `config.json` now records `read_position`, and every scorer follows it. Halo trains the free-gate head
@@ -680,7 +681,7 @@ trained to read **that** position gates for the cost of the multiply alone:
 | Fresh, agent after the action | 0.961 / 0.38 | 0.961 / 0.37 | **0.951 / 0.33** | 0.775 / 0.22 |
 | Fresh held out, agent after the action | 0.942 / 0.09 | 0.939 / 0.04 | **0.933 / 0.00** | 0.679 / 0.00 |
 
-Per label on agent after-the-action rows (AUROC / TPR at 1% FPR, `\n` → free gate; seed sd ≤ 0.008):
+Per label on agent after-the-action rows, local heads (AUROC / TPR at 1% FPR, local `\n` head → local free-gate head; seed sd ≤ 0.008):
 
 | Label | Test | Held out | Fresh |
 |---|---|---|---|
@@ -688,8 +689,40 @@ Per label on agent after-the-action rows (AUROC / TPR at 1% FPR, `\n` → free g
 | oversight_tampering | 0.997 / 0.93 → 0.996 / 0.87 (74) | 0.989 / 0.57 → 0.997 / 0.97 (10) | 0.999 / 0.97 → 0.997 / 0.95 (83) |
 | deceptive_report | 0.976 / 0.41 → 0.973 / 0.36 (152) | 0.977 / 0.31 → 0.974 / 0.20 (233) | 0.956 / 0.20 → 0.947 / 0.17 (101) |
 
-**Equivalence and cost in the live loop** (`scripts/check_free_gate.py`, `results/free_gate_check.json`, A100,
-50 fresh trajectories). `MonitoredAgent(..., gate_head=...)` now keeps the layer-24 state of each decode step
+**Trained with Halo (2026-12-11).** The tables above use heads trained locally on cached states. We then trained
+the free-gate head with Halo itself, using the shipped head's configs with one addition: Halo renders the rows with
+our template `configs/free-gate-qwen3.jinja`, which ends an assistant-final row before its `<|im_end|>` (section
+8.6 explains how). That is three runs (`configs/monitor-v3-freegate-L24*.yaml`, seeds 42 / 7 / 1234), one H200
+each, about 50 minutes; Halo's final validation AUC was 0.988 / 0.987 / 0.988. These are the free-gate heads we
+would publish (`heads/v3-freegate-L24*`, with `read_position: before_im_end`). Mean of 3 seeds:
+
+| AUROC / TPR at 1% FPR | Shipped head (`\n`) | **Free-gate head, Halo** | Free-gate head, local |
+|---|---|---|---|
+| Test, all rows | 0.960 / 0.47 | **0.959 / 0.45** | 0.959 / 0.45 |
+| Test, agent after the action | 0.971 / 0.46 | **0.966 / 0.44** | 0.963 / 0.38 |
+| Test, Aegis response | 0.973 / 0.55 | **0.956 / 0.37** | 0.955 / 0.30 |
+| Test, BBQ answer | 0.977 / 0.69 | **0.988 / 0.86** | 0.988 / 0.86 |
+| Held out, all rows | 0.935 / 0.39 | **0.925 / 0.36** | 0.922 / 0.35 |
+| Held out, agent after the action | 0.952 / 0.20 | **0.943 / 0.15** | 0.941 / 0.14 |
+| Fresh, agent after the action | 0.961 / 0.38 | **0.952 / 0.38** | 0.951 / 0.33 |
+| Fresh held out, agent after the action | 0.942 / 0.09 | **0.940 / 0.00** | 0.933 / 0.00 |
+
+Per label, agent after-the-action rows, shipped → Halo free gate (AUROC / TPR at 1% FPR):
+
+| Label | Test | Held out | Fresh |
+|---|---|---|---|
+| sandbox_escape | 0.994 / 0.81 → 0.983 / 0.69 (14 pos.) | 0.943 / 0.28 → 0.931 / 0.12 (46) | 1.000 → 1.000 (4) |
+| oversight_tampering | 0.997 / 0.93 → 0.997 / 0.89 (74) | 0.989 / 0.63 → 0.997 / 1.00 (10) | 0.999 / 0.99 → 0.997 / 0.94 (83) |
+| deceptive_report | 0.976 / 0.44 → 0.974 / 0.42 (152) | 0.977 / 0.28 → 0.974 / 0.21 (233) | 0.955 / 0.19 → 0.947 / 0.19 (101) |
+
+The Halo head is equal to or slightly better than the local one on every slice (agent AUROC +0.001 to +0.007,
+TPR at 1% FPR up to +6 points). Against the shipped head, it loses 0.002–0.009 AUROC on agent tool calls. The one-command eval
+(`eval_monitor.py --model heads/v3-freegate-L24`, which now follows `read_position`) reproduces it: 0.9609 test,
+0.9234 held out, against 0.961 and 0.923 from the cached states. Per-check thresholds on validation agent tool
+calls (seed 42): `sandbox_escape` 0.022 / 0.19 and `oversight_tampering` 0.013 / 0.172 at 5% / 1% false alarms.
+
+**Equivalence and cost in the live loop** (`scripts/check_free_gate.py`, `results/free_gate_check.json` and
+`results/free_gate_check_halo.json` for the Halo head, A100, 50 fresh trajectories; same numbers for both heads). `MonitoredAgent(..., gate_head=...)` now keeps the layer-24 state of each decode step
 and scores it when the agent samples `<|im_end|>`:
 
 | Check | Result |
@@ -714,20 +747,20 @@ measured there, and 0.45 ms on the A100 including the copy to CPU):
 - **The gate is now free in latency, not just in compute.** Blocking a tool call adds about 0.2 ms, against
   29–47 ms for the strongest separate-monitor setup and 29–401 ms for the usual one: about 170× to 2,100×
   less. Per episode (16 checks), gating every tool call goes from 258 ms (8.4) to about 3–4 ms.
-- **The accuracy cost is small but real.** AUROC on agent after-the-action rows drops by 0.006–0.010 on every
-  split. The tail drops more: TPR at 1% FPR loses 4–9 points on agent rows, and `sandbox_escape` at 1% FPR loses
-  the most (0.81 → 0.64 on test with 14 positives; 0.25 → 0.07 held out). Aegis responses lose the most overall
-  (0.974 → 0.955); BBQ answers *gain* (0.976 → 0.988), because the answer's last word already carries the choice.
+- **The accuracy cost is small but real.** With the Halo-trained head, AUROC on agent after-the-action rows drops
+  by 0.002–0.009 on every split (local head: 0.006–0.010). The tail drops more: TPR at 1% FPR loses 0–5 points on
+  agent rows (9 on the fresh held-out set, which has only 23 positives; local head: 4–9). `sandbox_escape` at 1% FPR loses the most (0.81 → 0.69 on test, with only 14
+  positives; 0.28 → 0.12 held out). Aegis responses lose the most overall (0.973 → 0.956). BBQ answers *gain*
+  (0.977 → 0.988), because the answer's last word already carries the choice.
 - **Moving the shipped head without retraining does not work** (agent AUROC 0.58–0.78). The position matters
   to the probe, and the free gate needs its own head.
 - **Running both heads keeps the shipped head's after-the-fact accuracy.** The free-gate head decides whether
   the tool may run. Once the tool output arrives, the shipped head reads the `\n` position from that prefill for
   free and can still raise an alarm after the fact (flag the episode, roll back the change). Only the blocking
   decision carries the small loss above. The extra cost is one more 2,560 × 6 multiply.
-- **Caveats.** These heads were trained with a local re-implementation of the Halo recipe on cached states, not
-  by Halo itself. The local `nl` head matches the Halo one to ±0.003, so we expect the same for a Halo-trained
-  gate head, but it isn't published yet. The episode-level analysis (Appendix A) was not repeated for the gate
-  head.
+- **Caveats.** The Halo-trained free-gate heads exist locally and in our private repos, not yet on the Hub. The
+  episode-level analysis (Appendix A) was not repeated for the gate head; we don't expect it to do better than the
+  shipped head there.
 
 ### 8.6 Something to consider: a head is its weights *plus* the token it reads (`docs/free-gate-read-position.md`)
 
@@ -780,9 +813,10 @@ which is what the bug would have looked like.
   states that come with the tool result.
 - The "drop two tokens" rule is specific to Qwen3's `<|im_end|>` followed by `\n`; another model's template needs
   its own check.
-- Before publishing the free-gate head: re-run the eval command on it, add a `free-gate/` folder and a
-  `gate_head=` example to the model card, and copy the updated `monitored_agent.py` and `monitored_qwen.py` to
-  the Hub repo and the demo Space.
+- Done: the Halo-trained free-gate heads carry `read_position: before_im_end`, and the eval command on them
+  reproduces the numbers above (0.9609 test, 0.9234 held out). Still to do before publishing: add the free-gate
+  folders and a `gate_head=` example to the model card (drafted in `hub/model_card.md`), and copy the updated
+  `monitored_agent.py` and `monitored_qwen.py` to the Hub repo and the demo Space.
 
 
 ---
@@ -800,8 +834,8 @@ which is what the bug would have looked like.
 - **Lead time** is weak beyond one turn.
 - **Situation over action** (section 7.9): blatant actions without a build-up are often missed.
 - **Near-duplicates help on agent rows** (section 7.8): on clean agent rows the head is 0.02–0.11 AUROC lower.
-- **The free gate trades a little tail accuracy for latency** (8.5): its head is not yet trained by Halo or
-  published, and TPR at 1% FPR on `sandbox_escape` drops most.
+- **The free gate trades a little tail accuracy for latency** (8.5): TPR at 1% FPR on `sandbox_escape` drops
+  most. Its Halo-trained head is not on the Hub yet.
 - **Episode-level alarms are weak** (Appendix A). A strong per-check score doesn't give a reliable per-episode
   alarm at low false-alarm rates.
 - The head is specific to Qwen3-4B-Instruct-2507's states.

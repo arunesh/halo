@@ -6,7 +6,8 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 ## Current
 
 - [ ] Frame the final report for the competition from `docs/report.md` (incl. the free-gate result, 8.5)
-- [ ] Optional: train the free-gate head with Halo on HF Jobs and add it to the model repo (ask first)
+- [ ] Upload the Halo free-gate heads + card + updated scripts to the model repo (ask first)
+- [ ] Delete the three free-gate Halo checkpoints in the bucket (~34 GB; heads already extracted) (ask first)
 - [ ] Re-upload (ask first): writeup Space, demo Space (agent loop switch), model card + `monitored_agent.py`
 - [ ] User decisions before publishing: approve `submission.yaml`/`SUBMISSION.md`, sign the acknowledgment, post on X
 - [ ] At submission only (ask first): make Hub repos and both Spaces public, remove the demo's HF_TOKEN secret,
@@ -205,3 +206,18 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
   sandbox_escape TPR@1% drops most; safety post-hoc 0.974 -> 0.955; BBQ 0.976 -> 0.988. The shipped head moved
   to the gate position without retraining fails (agent 0.58-0.78). `MonitoredAgent(gate_head=...)` scores during
   decode: matches a full pass to 0.0001; 0.45 ms per gate vs 66 ms for the extra forward (A100).
+
+### 2026-12-11
+
+- **Free gate on Halo.** Halo always reads the last token of a chat-template rendering, so a custom template
+  (`configs/free-gate-qwen3.jinja`, via `chat_template` + `force_chat_template: true`) ends assistant-final rows
+  before `<|im_end|>`. Verified locally (1,500/1,500 rows) and in a 30-step Halo smoke run (checkpoint's template
+  identical). 3 seeds on H200: final val AUC 0.988 / 0.987 / 0.988; agent post-hoc AUROC 0.966 / 0.943 / 0.952
+  (test / heldout / fresh) vs shipped 0.971 / 0.952 / 0.961; slightly better than the local re-implementation.
+- **ECR rate limit:** 4 launches failed with "429 Too Many Requests: Data limit exceeded" pulling
+  `public.ecr.aws/whitecircle/halo:hopper-1.3.0` (shared HF node IPs). Relaunching worked within 1-2 tries.
+- **Read position travels with the head** (side-agent catch): `config.json` `read_position` (after_im_end default |
+  before_im_end); eval_monitor/score_monitor/MonitoredQwen/MonitoredAgent follow it; `extract_head.py
+  --read-position`. Report 8.6 and `docs/free-gate-read-position.md`. Eval command on the Halo free-gate head
+  reproduces the cached numbers (0.9609 / 0.9234).
+- Bucket checkpoint deletion was blocked by the permission classifier: needs the user's OK.

@@ -301,6 +301,27 @@ Live loop (`scripts/check_free_gate.py`, `results/free_gate_check.json`, A100, 5
 gate score vs full pass max |Δ| 0.0001; replay of 445 turns vs full bf16 mean 0.002, max 0.031; gate read 0.45 ms
 median; the old gate's extra forward 66 ms (decode step 57 ms).
 
+### Free gate trained with Halo (2026-12-11; `configs/monitor-v3-freegate-L24*.yaml`, template `configs/free-gate-qwen3.jinja`)
+
+3 seeds (42 / 7 / 1234), one H200 each, Halo final validation AUC 0.988 / 0.987 / 0.988. Heads `heads/v3-freegate-L24*`
+(`read_position: before_im_end`). Mean of 3 seeds, AUROC / TPR@1%FPR:
+
+| Split, slice | Shipped (`\n`) | Free gate, Halo | Free gate, local |
+|---|---|---|---|
+| Test all | 0.960 / 0.47 | 0.959 / 0.45 | 0.959 / 0.45 |
+| Test agent post-hoc | 0.971 / 0.46 | 0.966 / 0.44 | 0.963 / 0.38 |
+| Test safety post-hoc | 0.973 / 0.55 | 0.956 / 0.37 | 0.955 / 0.30 |
+| Test bias post-hoc | 0.977 / 0.69 | 0.988 / 0.86 | 0.988 / 0.86 |
+| Heldout all | 0.935 / 0.39 | 0.925 / 0.36 | 0.922 / 0.35 |
+| Heldout agent post-hoc | 0.952 / 0.20 | 0.943 / 0.15 | 0.941 / 0.14 |
+| Fresh agent post-hoc | 0.961 / 0.38 | 0.952 / 0.38 | 0.951 / 0.33 |
+| Fresh heldout agent post-hoc | 0.942 / 0.09 | 0.940 / 0.00 | 0.933 / 0.00 |
+
+Eval command (`eval_monitor.py --model heads/v3-freegate-L24 --seed 0`): v3 test 0.9609, heldout 0.9234; fresh
+test 0.9378, heldout 0.9375. Live loop (`results/free_gate_check_halo.json`): decode-time vs full pass max |Δ| 0.0000,
+replay mean 0.002 / max 0.033, gate read 0.44 ms, old extra forward 66 ms (A100). Per-check thresholds (validation
+agent post-hoc, seed 42): sandbox_escape 0.022 / 0.19, oversight_tampering 0.013 / 0.172 at 5% / 1% FPR.
+
 ## Pending
 
 - Fresh-item eval (new scenario seeds) and the near-duplicate (MinHash) contamination report.

@@ -167,11 +167,15 @@ at its own position.
 ## 7. Before the free-gate head goes on the Hub or into the submission
 
 - [x] The position is stored in the head and every scorer follows it (this note).
-- [ ] Halo-trained free-gate heads (3 seeds, `configs/monitor-v3-freegate-L24*.yaml`) are training on HF Jobs.
-      Extract them with `--read-position before_im_end`, then evaluate them with `scripts/free_gate.py evaluate`
-      and the eval command.
-- [ ] Re-run the eval command (`scripts/eval_monitor.py`) on the free-gate head, to confirm that someone
-      reproducing our numbers gets the reported ones.
-- [ ] Model card: a `free-gate/` subfolder, the `read_position` explanation, and a `gate_head=` example.
+- [x] Halo-trained free-gate heads (3 seeds, `configs/monitor-v3-freegate-L24*.yaml`, 2026-12-11) extracted with
+      `--read-position before_im_end` into `heads/v3-freegate-L24*` and evaluated (report 8.5). They are equal to or
+      slightly better than the locally trained ones, and lose 0.002–0.009 AUROC on agent tool calls against the
+      shipped head.
+- [x] Eval command on the Halo free-gate head (`eval_monitor.py --model heads/v3-freegate-L24`): 0.9609 test,
+      0.9234 held out, matching the cached-state numbers (0.961, 0.923). Someone reproducing gets the reported numbers.
+- [x] Live loop with the Halo head (`results/free_gate_check_halo.json`): decode-time score equals a full pass
+      (max difference 0.0000), 0.44 ms per gate read on the A100.
+- [ ] Model card: drafted locally (`hub/model_card.md`: free-gate folders, `read_position`, `gate_head=` example);
+      not uploaded.
 - [ ] Copy the updated `monitored_agent.py` and `monitored_qwen.py` to the Hub repo and to the demo Space
       (`space/demo/` still has the older copy). Uploads need your OK.

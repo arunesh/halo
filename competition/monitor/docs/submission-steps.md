@@ -69,7 +69,7 @@ Legend: ✅ done · 🟡 waiting on you (review or decision) · 🔒 outward-fac
    `scripts/monitored_agent.py` and `scripts/monitored_qwen.py`. The writeup's free-gate command
    (`--subfolder free-gate`) needs this. Checked from the Hub: loads with `read_position: before_im_end`, weights
    equal to the local head, and the eval command on 1,000 rows per split gives 0.959 test / 0.924 held out.
-7. 🔒 **Demo Space `picolo1/alignment-monitor-demo`**: replace `monitored_agent.py` with the current one, which
+7. ✅ (2026-12-12, Space commit 85454765) **Demo Space `picolo1/alignment-monitor-demo`**: replace `monitored_agent.py` with the current one, which
    handles the 5-value `load_head` and `gate_head`. Check the Space still starts.
 8. 🔒 **Writeup Space `picolo1/alignment-monitor`**: upload the re-rendered `space/writeup/` after your review.
 9. 🔒 (optional, frees ~34 GB of the ~100 GB storage cap) **Delete** the three free-gate Halo checkpoints in the

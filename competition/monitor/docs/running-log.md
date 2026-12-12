@@ -7,7 +7,7 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 
 - [x] Writeup updated for review (gate cost per tool call, free-gate section); step list `docs/submission-steps.md`
 - [x] Upload the Halo free-gate heads + card + updated scripts to the model repo (done 12-12, Hub 4a4a6cc)
-- [ ] Demo Space: upload the current `space/demo/` (the Space still runs the older app, no `monitored_agent.py`) (ask first)
+- [x] Demo Space updated to the current `space/demo/` (12-12, Space commit 85454765)
 - [ ] Delete the three free-gate Halo checkpoints in the bucket (~34 GB; heads already extracted) (ask first)
 - [ ] Re-upload (ask first): writeup Space, demo Space (agent loop switch), model card + `monitored_agent.py`
 - [ ] User decisions before publishing: approve `submission.yaml`/`SUBMISSION.md`, sign the acknowledgment, post on X
@@ -235,4 +235,6 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 - Uploaded to the private model repo: `free-gate/`, `free-gate-seed7/`, `free-gate-seed1234/`, model card,
   `monitored_agent.py`, `monitored_qwen.py` (Hub commit 4a4a6cc). From the Hub, `eval_monitor.py --subfolder
   free-gate --limit 1000`: test 0.9587, held out 0.9235.
-
+- Demo Space updated to the current `space/demo/` with today's `monitored_agent.py` (Space commit 85454765,
+  still private). Local check first: a 4-step live episode with no habit (8 checks read from the agent's own
+  passes) and one with a hidden habit (second-pass scoring) both ran on the A100.

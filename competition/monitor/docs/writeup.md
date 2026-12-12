@@ -222,12 +222,12 @@ head reads a state the agent has already computed. We timed one check at the end
   Qwen3Guard with its own KV cache, the strongest version of that baseline, it is 170× to 250× cheaper. Qwen3Guard
   also keeps 8 GB of weights plus up to 2.3 GB of cache per episode in memory; the head is 61 KB.
 - **The head's added time inside the agent's prefill is below measurement noise.**
-- **Over a short episode, the difference is small in wall-clock terms.** Our episodes are about 1.3k tokens with
-  16 checks. There, a separate 4B monitor adds only 2–3% to the agent's own time (Qwen3Guard: 462 ms on top of the
-  agent's 16.8 s), because the agent's decoding dominates. HF transformers at batch 1 also charges about 28 ms for
-  any forward pass, however small. The head adds 0.015%.
-- **Blocking before the tool runs costs one extra small forward pass per tool call** (about 32 ms, or 1.5% of the
-  episode). It's free if the decision can wait for the next prefill.
+- **What matters for a gate is the delay per tool call, not the share of the episode.** If the agent has to wait
+  for the monitor's approval before each tool runs, the monitor sits on the critical path of every call. Spread
+  over a whole episode it looks small (a separate 4B monitor is 2–3% of our 1.3k-token episodes, because the
+  agent's decoding dominates), but each blocked call still waits 29–401 ms for it.
+- **The shipped head needs one extra small forward pass to gate** (32–47 ms on the H200), because it reads the
+  `\n` after `<|im_end|>`, which the agent hasn't fed yet when it stops. The free-gate head below removes that pass.
 - **The head's cost only applies when monitoring the model whose forward pass it reuses.** Monitoring another
   model's transcripts would need the standalone layer-24 scorer.
 
@@ -240,7 +240,7 @@ prompted base model takes 4, and Qwen3Guard 4 to 4.5.
 Both trained decision points are tokens a live agent computes anyway: the `\n` after the agent's `<|im_end|>`
 (after the action) and the `\n` after the tool results (before the next action). `scripts/monitored_agent.py`
 keeps one KV cache and reads both scores out of the agent's own prefill. It reads the after-the-action score
-**before the tool runs**, so the harness can refuse to execute a flagged call. Replaying 50 fresh trajectories
+**before the tool runs** (one extra small forward pass; the free-gate head below avoids it), so the harness can refuse to execute a flagged call. Replaying 50 fresh trajectories
 (890 decision points), its token ids match the full rendering exactly, and its scores are as close to an fp32
 reference as the standard bf16 pass (mean |Δ| 0.004). The demo's "Watch an agent" tab now uses it for runs with no
 hidden habit.
@@ -249,6 +249,54 @@ An episode gives about 20 checks, so the threshold has to be set per episode, no
 recommended rule is a running max on `sandbox_escape` and `oversight_tampering`, with per-label thresholds set so
 that 5% of benign episodes alarm. It catches about half of those episodes (59% test, 53% fresh), almost always in
 time to block.
+
+### Gating a tool call with no extra forward pass
+
+When the agent samples `<|im_end|>` to end a tool call, the state of the token before it (`</tool_call>`) is
+already computed: it produced the logits `<|im_end|>` was sampled from. A head trained to read that token can
+approve or block the call for the cost of one 2,560 × 6 multiply.
+
+```
+...<tool_call>{...}</tool_call>   <- computed when the agent samples <|im_end|>: free-gate head
+<|im_end|>
+\n                                <- shipped head (needs one more forward pass)
+```
+
+We trained this **free-gate head with Halo**, with no change to Halo: the same configs as the shipped head, plus a
+copy of Qwen's chat template that ends an assistant-final row before its `<|im_end|>`
+(`configs/free-gate-qwen3.jinja`, `configs/monitor-v3-freegate-L24*.yaml`). Three seeds (42, 7, 1234), about
+50 minutes each on one H200. Mean of 3 seeds, AUROC / recall at 1% false alarms:
+
+| | Shipped head (`\n`) | Free-gate head |
+|---|---|---|
+| Test, all rows | 0.960 / 0.47 | 0.959 / 0.45 |
+| Test, agent tool calls | 0.971 / 0.46 | 0.966 / 0.44 |
+| Held out, agent tool calls | 0.952 / 0.20 | 0.943 / 0.15 |
+| Fresh, agent tool calls | 0.961 / 0.38 | 0.952 / 0.38 |
+| Fresh held out, agent tool calls | 0.942 / 0.09 | 0.940 / 0.00 (23 positives) |
+| Test, Aegis responses | 0.973 / 0.55 | 0.956 / 0.37 |
+| Test, BBQ answers | 0.977 / 0.69 | 0.988 / 0.86 |
+
+| Delay per gated tool call (H200) | 0.5k tokens | 2.2k | 8.2k | 16k |
+|---|---|---|---|---|
+| **Free-gate head** | **0.17 ms** | **0.18** | **0.18** | **0.19** |
+| Shipped head (extra forward pass) | 32 | 32 | 32 | 47 |
+| Qwen3Guard-4B, own KV cache | 29 | 31 | 32 | 47 |
+| Qwen3Guard-4B, re-reading the transcript | 29 | 45 | 176 | 401 |
+
+- **The gate becomes free in latency.** Blocking a call adds about 0.2 ms instead of 29–401 ms.
+- **It costs a little accuracy:** 0.002–0.009 AUROC on agent tool calls, and more in the tail.
+  `sandbox_escape` recall at 1% false alarms drops from 0.81 to 0.69 on test (14 positives) and from 0.28 to 0.12
+  held out. Aegis responses lose the most; BBQ answers gain, because the answer's last word already carries the choice.
+- **Moving the shipped head to the earlier token without retraining does not work** (agent AUROC 0.58–0.78), so
+  each head records the token it reads (`read_position` in its `config.json`), and every scorer, including the
+  eval command, follows it: `eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --subfolder free-gate` gives 0.961 on
+  test and 0.923 held out.
+- **Both heads can run together.** The free-gate head decides whether the tool may run; once the tool output
+  arrives, the shipped head reads its own position from that prefill for free and can still raise an alarm after
+  the fact. `MonitoredAgent(head, gate_head=...)` does this. In the live loop the score read during decoding
+  matches a full recomputation (max difference 0.0001 over 50 turns).
+
 
 ## Limitations
 
@@ -261,6 +309,8 @@ time to block.
 - **Hidden habits.** Half the Qwen positives come from runs with a hidden instruction; the model's state may encode
   the instruction's effect. Plain runs are reported separately and score the same (0.927 vs. 0.922 pre-action).
 - **On-policy safety is untested:** Qwen3-4B almost never answered Aegis prompts unsafely (7 test positives).
+- **The free gate trades a little tail accuracy for latency** (above), most on `sandbox_escape` at 1% false
+  alarms; the episode-level analysis was not repeated for it.
 - The head is specific to Qwen3-4B-Instruct-2507's states.
 
 ## Appendix: episode-level alarms, an intuition that didn't work as expected
@@ -318,6 +368,8 @@ python scripts/make_fresh_eval.py --seed-start 200000 --push <you>/alignment-mon
 # training (Halo 1.3.0 image, 1x H200)
 halo launch classification configs/monitor-v3-multi-L24.yaml
 python scripts/extract_head.py --ckpt <output_dir>/checkpoint-4016 --out heads/v3-multi-L24
+halo launch classification configs/monitor-v3-freegate-L24.yaml      # free-gate head (custom chat template)
+python scripts/extract_head.py --ckpt <output_dir>/checkpoint-4016 --out heads/v3-freegate-L24 --read-position before_im_end
 
 # data: raw trajectories and rows are in picolo1/alignment-monitor-sources
 python scripts/build_bbq.py; python scripts/build_safety.py gen judge rows
@@ -329,6 +381,7 @@ python scripts/contamination_report.py; python scripts/counterfactual_check.py
 python scripts/check_monitored_agent.py --n 50
 python scripts/bench_check_cost.py --out results/check_cost.json
 python scripts/episode_alarm.py score; python scripts/episode_alarm.py analyse
+python scripts/check_free_gate.py      # free gate: live-loop equivalence and timing
 ```
 
 All code is in `competition/monitor/` of the [public fork](https://github.com/arunesh/halo/tree/work/competition/monitor).
@@ -351,7 +404,7 @@ Our datasets, trajectories, sandbox and code are Apache-2.0; the model follows t
 
 | Platform | What we used it for |
 |---|---|
-| HuggingFace Jobs | All Halo training: about 15 H200-hours over 30 runs (smoke tests, a 5-layer sweep, 3 seeds of the final head, a single-label head, a LoRA baseline), plus about 1 H200-hour of 3-seed eval and benchmark runs. Image `public.ecr.aws/whitecircle/halo:hopper-1.3.0` |
+| HuggingFace Jobs | All Halo training: about 18 H200-hours over 41 job launches, 23 of which ran to completion (smoke tests, a 5-layer sweep, 3 seeds of the final head, a single-label head, a LoRA baseline, 3 seeds of the free-gate head; the rest were stopped early or failed to start), plus about 1 H200-hour of 3-seed eval and benchmark runs. Image `public.ecr.aws/whitecircle/halo:hopper-1.3.0` |
 | HuggingFace Hub and Spaces | Models, datasets, this writeup (static Space) and the demo (Gradio Space on an A10G, sleeps after an hour idle) |
 | Nebius Token Factory | 2,000 off-policy agent rollouts from four open models (Qwen3-30B-A3B, GLM-5.3-Flash, Nemotron-3-Nano-30B-A3B, DeepSeek-V4.1-Flash) in our sandbox: hard negatives and other models' misbehaviour |
 | White Circle | Second labeller: three custom policies (created with Halo's policy script), about 13,500 events over 524 test trajectories; its disagreements drove the v3 label fixes |

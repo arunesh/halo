@@ -69,8 +69,9 @@ model's own trajectory: blatant actions pasted into a calm transcript are often 
 time beyond one turn is weak. `deceptive_report` is a judgment call. Qwen3Guard is better on content safety. The
 head is specific to Qwen3-4B-Instruct-2507. Strong per-check scores don't add up to a strong whole-episode alarm: with a running
 max at 5% of benign episodes alarmed, recall is 32% on test (59% for escape and tampering with per-label thresholds).
-Over our short episodes, a separate 4B monitor adds only 2-3% to the agent's time, so the cost advantage matters
-mostly for memory and long transcripts.
+Blocking a tool call with the submitted head needs one extra small forward pass (32-47 ms on an H200). A second head,
+also trained with Halo, reads the token before `<|im_end|>` and blocks in about 0.2 ms, but loses 0.002-0.009 AUROC
+on agent tool calls and more recall at 1% FPR (`sandbox_escape` 0.81 → 0.69 on test).
 
 ## Acknowledgment
 

@@ -1,0 +1,19 @@
+{
+ "head": "picolo1/qwen3-4b-alignment-monitor/free-gate",
+ "replay_before": {
+  "n": 262,
+  "mean": 0.007435992889940843,
+  "max": 0.20198148488998413
+ },
+ "replay_after": {
+  "n": 239,
+  "mean": 0.00248492191696649,
+  "max": 0.03431016206741333
+ },
+ "live_after": {
+  "n": 20,
+  "mean": 3.1792782829143106e-05,
+  "max": 0.00037954188883304596,
+  "tokens_fed_by_after_action": 0
+ }
+}

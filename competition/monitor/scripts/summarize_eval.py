@@ -2,6 +2,7 @@
 """Mean ± sd over seeds of eval_monitor.py results, as a markdown table.
 
     python scripts/summarize_eval.py results/eval/*.json [--json results/eval_summary.json]
+    python scripts/summarize_eval.py results/eval/*.json results/eval-freegate/*.json --head-subfolder free-gate
 """
 import argparse
 import collections
@@ -29,13 +30,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="+")
     ap.add_argument("--json", default=None)
+    ap.add_argument("--head-subfolder", default=None, help="which head variant of our repo to report (e.g. free-gate)")
     args = ap.parse_args()
     vals = collections.defaultdict(list)
     seconds = collections.defaultdict(list)
     for f in args.files:
         r = json.load(open(f))
         model, data = r["model"].split("/")[-1], r["data"].split("/")[-1]
-        if r.get("subfolder"):
+        if r.get("subfolder") != (args.head_subfolder if model == MODELS[0][0] else None):
             continue
         seconds[(model, data)].append(r["seconds"]["total"])
         for split, res in r["splits"].items():

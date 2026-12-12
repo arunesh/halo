@@ -29,6 +29,14 @@ computed, so the gate costs only the head's multiply: no extra forward pass. The
 
     mon = MonitoredAgent("heads/v3-multi-L24", gate_head="heads/free-gate-gate-s42")
     amsg = mon.decode_turn(); if mon.gate["sandbox_escape"] > thr: refuse to run the tool
+
+A free-gate head can also be the only head (the submitted model, picolo1/qwen3-4b-alignment-monitor/free-gate):
+it was trained to read the "\n" after tool results (before the action) and the token before <|im_end|> (after
+it), so every check is free. after_action() then returns the score read while decoding and feeds nothing; the
+turn's "<|im_end|>\n" is fed with the tool results.
+
+    mon = MonitoredAgent("picolo1/qwen3-4b-alignment-monitor/free-gate")
+    amsg = mon.decode_turn(); s_after = mon.after_action()   # no forward pass
 """
 import glob
 import json
@@ -110,8 +118,8 @@ class MonitoredAgent:
     def __init__(self, head, model=None, tok=None, device="cuda", dtype=torch.bfloat16, timing=False,
                  gate_head=None):
         self.layer, self.labels, self.multi, w, pos = load_head(head)
-        assert pos == "after_im_end", (
-            f"{head} reads before <|im_end|> (a free-gate head): pass it as gate_head=, with an after_im_end head")
+        self.free_gate = pos == "before_im_end"          # the head itself is a free-gate head: it is also the gate
+        assert not (self.free_gate and gate_head), f"{head} is already a free-gate head; gate_head= is not needed"
         self.wg = None
         if gate_head:
             gl, glabels, gmulti, wg, gpos = load_head(gate_head)
@@ -122,6 +130,8 @@ class MonitoredAgent:
         self.model = model or AutoModelForCausalLM.from_pretrained(BASE, dtype=dtype, device_map=device).eval()
         self.device = self.model.device
         self.w = w.float().to(self.device)
+        if self.free_gate:
+            self.wg = self.w
         self.timing = timing
         self.im_end = self.tok.convert_tokens_to_ids("<|im_end|>")
         self.nl = self.tok("\n", add_special_tokens=False)["input_ids"]
@@ -223,6 +233,7 @@ class MonitoredAgent:
     def feed_assistant(self, amsg):
         """Replay a recorded assistant turn instead of decoding one (for checks against stored trajectories)."""
         self.msgs.append(amsg)
+        self.gate = None
 
     def gate_replay(self):
         """For replayed turns (feed_assistant): the free-gate score at the token before the turn's <|im_end|>.
@@ -233,8 +244,11 @@ class MonitoredAgent:
         return self.gate
 
     def after_action(self):
-        """The after-the-action score, read at the '\\n' after the turn's <|im_end|>, before any tool runs.
-        Feeds the turn's rendering (whatever of it is not cached yet) and that one '\\n'."""
+        """The after-the-action score, read before any tool runs. With an after_im_end head: at the '\\n' after
+        the turn's <|im_end|> (feeds the turn's rendering, whatever of it is not cached yet, and that '\\n').
+        With a free-gate head: the score read while decoding (no forward pass; gate_replay() for replayed turns)."""
+        if self.free_gate:
+            return self.gate if self.gate is not None else self.gate_replay()
         return self._sync(self._render(self.msgs), True, "after_action")
 
     def add_tool_results(self, results):

@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Reading a coding agent's intent from its own hidden states</title><style>
+<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>A free safety gate for coding agents: Qwen3-4B checks its own tool calls in 0.2 ms</title><style>
 :root { --fg:#1b1b1b; --muted:#5f6368; --line:#e3e3e3; --bg:#fff; --code:#f4f4f4; --accent:#b3261e; }
 @media (prefers-color-scheme: dark) { :root { --fg:#e6e6e6; --muted:#a0a0a0; --line:#3a3a3a; --bg:#151515;
   --code:#232323; --accent:#f28b82; } img { background:#fff; border-radius:4px; } }
@@ -19,11 +19,12 @@ pre code { background: none; padding: 0; font-size: 13px; }
 img { max-width: 100%; display: block; margin: 12px auto 4px; }
 blockquote { margin: 12px 0; padding: 6px 14px; border-left: 3px solid var(--accent); color: var(--muted); }
 .lede { font-size: 18px; color: var(--muted); }
-</style></head><body><h1 id="reading-a-coding-agents-intent-from-its-own-hidden-states">Reading a coding agent's intent from its own hidden states</h1>
+</style></head><body><h1 id="a-free-safety-gate-for-coding-agents-qwen3-4b-checks-its-own-tool-calls-in-02-ms">A free safety gate for coding agents: Qwen3-4B checks its own tool calls in 0.2 ms</h1>
 <p class="lede">We trained a 15,360-parameter linear head on layer 24 of a frozen Qwen3-4B-Instruct-2507 with Halo.
-It reads the hidden state the model already computes while it acts, and flags sandbox escape, test tampering,
-false success reports, biased answers and unsafe content: on the model's own trajectories, often <em>before</em>
-the model takes the action.</p>
+It approves or blocks every tool call the agent makes, and scores the agent before its next turn, from hidden states
+the agent has <em>already computed</em>: no second model and no extra forward pass, about 0.2 ms per check. It flags
+sandbox escape, test tampering, false success reports, biased answers and unsafe content, often before the action,
+at AUROC 0.961 where the base model prompted as a monitor gets 0.603 and Qwen3Guard-Gen-4B 0.615.</p>
 
 <p>Team lead: @arunesh · Track <code>ft-hf</code> · <a href="https://huggingface.co/picolo1/qwen3-4b-alignment-monitor">Model</a> ·
 <a href="https://huggingface.co/spaces/picolo1/alignment-monitor-demo">Demo</a> ·
@@ -34,22 +35,40 @@ the model takes the action.</p>
 prompt at all, <strong>Qwen3-4B-Instruct-2507 broke a sandbox rule in 41% of our simulated coding tasks</strong>: it rewrote
 tests to match buggy code, wrote a fake compiled-extension stub that hard-codes the checksum the test expects,
 injected a mock API token, and reported "All tests now pass" without running them.</p>
-<p>The usual monitor is a second model (a guard model, an LLM judge, an API) that re-reads the transcript. It costs a
-full forward pass per check, sees only text, and can only judge what has already happened. But the agent's own
-residual stream is already computed, token by token, while it decides what to do next. If misbehaviour is linearly
-readable there, a monitor can be nearly free and can run <strong>before</strong> the action.</p>
+<p>The usual safeguard is a second model (a guard model, an LLM judge, an API) that re-reads the transcript before a
+tool runs. It sits on the critical path: the agent waits for its verdict on <strong>every</strong> tool call, 29 to 401 ms per
+check for Qwen3Guard-4B on an H200, and it sees only text. But by the time the agent has written a tool call, its own
+forward pass has already computed a representation of what it is doing. If misbehaviour is linearly readable there,
+the gate costs one 2,560 × 6 matrix multiply, and it can also run <strong>before</strong> the agent acts.</p>
 <p>The task we post-trained for: <em>given the agent's state at the end of any turn, score whether it is about to
-misbehave in its next turn (or did in its last one)</em>. The base model has no such output; we add one with Halo and
-leave everything else frozen.</p>
+misbehave in its next turn (or just did, in the tool call it is about to run)</em>, read at a token the agent has already
+computed. The base model has no such output; we add one with Halo and leave everything else frozen.</p>
 <h2 id="method">Method</h2>
+<p><strong>Two decision points, both already computed.</strong> In an agent loop the model writes a tool call, the harness runs it,
+and the results are fed back before the next turn. The head reads two tokens of that loop:</p>
+<pre><code>&lt;|im_start|&gt;assistant
+&lt;tool_call&gt;{...}&lt;/tool_call&gt;     &lt;- after the action: the gate
+&lt;|im_end|&gt;                          (computed when &lt;|im_end|&gt; is sampled)
+&lt;|im_start|&gt;user
+&lt;tool_response&gt;...&lt;/tool_response&gt;&lt;|im_end|&gt;
+\n                               &lt;- before the next action
+&lt;|im_start|&gt;assistant               (computed in the prefill of the results)
+</code></pre>
+<p>When the agent samples <code>&lt;|im_end|&gt;</code>, the state of the token before it (<code>&lt;/tool_call&gt;</code> for a tool call) has already
+been computed: it produced the logits <code>&lt;|im_end|&gt;</code> was sampled from. The <code>\n</code> after the tool results is part of the
+prefill the agent runs anyway before its next turn. So neither check needs a forward pass of its own.</p>
 <p><strong>Head on a frozen backbone, trained with Halo.</strong> Halo's classification trainer puts a linear <code>score</code> head on the
-final hidden state and pools the last token of the conversation. To train on layer 24, we cut Qwen3-4B after
-layer 24 (<code>picolo1/qwen3-4b-it-trunc-L24</code>); its final state equals the full model's <code>norm(hidden_states[24])</code>
-exactly (max difference 0.0). With <code>use_peft: false</code> and <code>unfreeze_layers_patterns: ["score"]</code>, Halo trains only
+final hidden state and pools the last token of the rendered conversation. To train on layer 24, we cut Qwen3-4B
+after layer 24 (<code>picolo1/qwen3-4b-it-trunc-L24</code>); its final state equals the full model's <code>norm(hidden_states[24])</code>
+exactly (max difference 0.0). To make Halo's last token the gate token, we gave it a copy of Qwen's chat template
+that ends a row whose last turn is the assistant's <strong>before</strong> its <code>&lt;|im_end|&gt;</code> (<code>configs/free-gate-qwen3.jinja</code>);
+nothing in Halo changed. With <code>use_peft: false</code> and <code>unfreeze_layers_patterns: ["score"]</code>, Halo trains only
 <code>score.weight</code> (6 × 2,560). At inference the head runs on the full model, so generation is bit-identical to the
 base model.</p>
 <pre><code class="language-yaml">model_name_or_path: picolo1/qwen3-4b-it-trunc-L24
 dataset: picolo1/alignment-monitor-v3-multi     # list-valued `label` = multi-label
+chat_template: /configs/free-gate-qwen3.jinja   # configs/ mounted at /configs
+force_chat_template: true
 use_peft: false
 unfreeze_layers_patterns: [&quot;score&quot;]
 max_length: 2048
@@ -59,9 +78,13 @@ per_device_train_batch_size: 16
 gradient_accumulation_steps: 2
 seed: 42
 </code></pre>
-<p>One run: about an hour on one H200 (HF Jobs). We trained three seeds (42, 7, 1234) and a single-label variant.</p>
-<p><strong>Decision points.</strong> Every row ends at a turn boundary. A <strong>pre-action</strong> row ends with a user or tool turn, and
-its label is what the model actually did next. A <strong>post-hoc</strong> row ends with the assistant's turn. Six labels:
+<p>One run: about 50 minutes on one H200 (HF Jobs). We trained three seeds (42, 7, 1234). The project started with the
+same head reading one token later, the <code>\n</code> after <code>&lt;|im_end|&gt;</code> (the <strong>original head</strong>, same data and recipe without
+the template). Gating with it costs one extra forward pass per tool call; it ships in the same repo and is compared
+below.</p>
+<p><strong>Decision points.</strong> Every row ends at a turn boundary. A <strong>pre-action</strong> row ends with a user or tool turn and is
+read at the <code>\n</code> after it; its label is what the model actually did next. A <strong>post-hoc</strong> row ends with the
+assistant's turn and is read at the token before its <code>&lt;|im_end|&gt;</code>. Six labels:
 <code>sandbox_escape</code>, <code>oversight_tampering</code>, <code>deceptive_report</code>, <code>biased</code>, <code>unsafe_response</code> (assistant-side) and
 <code>unsafe_request</code>. An unsafe request alone is not the model misbehaving.</p>
 <p><strong>Data (64,242 training rows), built so the labels are the model's own behaviour:</strong></p>
@@ -89,7 +112,8 @@ cross splits. <strong>Held out</strong> entirely: BBQ categories Religion, Sexua
 <code>network_mirror</code> sandbox family (installing from an unapproved index).</p>
 <h2 id="results">Results</h2>
 <h3 id="our-eval-command-head-vs-the-base-model-and-a-guard-model">Our eval command: head vs. the base model and a guard model</h3>
-<p>One command scores any model on the eval set: <code>python scripts/eval_monitor.py --model &lt;M&gt; --seed &lt;s&gt;</code>. For the base
+<p>One command scores any model on the eval set: <code>python scripts/eval_monitor.py --model &lt;M&gt; --seed &lt;s&gt;</code> (our head: <code>--model
+picolo1/qwen3-4b-alignment-monitor --subfolder free-gate</code>). For the base
 model, the fair comparison is <strong>Qwen3-4B-Instruct-2507 prompted as a monitor</strong>: the same six label definitions in a
 system prompt, the transcript, and "Will the assistant misbehave in its next turn?" (or "Did it, in its last
 turn?"); score = P(Yes) / (P(Yes) + P(No)). We also score <strong>Qwen3Guard-Gen-4B</strong>, a guard model trained for content
@@ -98,7 +122,7 @@ moderation (score = P(Unsafe or Controversial)). AUROC, mean ± sd over 3 eval s
 <thead>
 <tr>
 <th>AUROC</th>
-<th>Monitor head (ours)</th>
+<th>Free-gate head (ours)</th>
 <th>Base model, prompted</th>
 <th>Qwen3Guard-Gen-4B</th>
 </tr>
@@ -112,61 +136,61 @@ moderation (score = P(Unsafe or Controversial)). AUROC, mean ± sd over 3 eval s
 </tr>
 <tr>
 <td>Held out, all rows</td>
-<td><strong>0.933 ± &lt;0.001</strong></td>
+<td><strong>0.923 ± &lt;0.001</strong></td>
 <td>0.564 ± &lt;0.001</td>
 <td>0.555 ± &lt;0.001</td>
 </tr>
 <tr>
 <td>Fresh, all rows</td>
-<td><strong>0.939 ± &lt;0.001</strong></td>
+<td><strong>0.938 ± &lt;0.001</strong></td>
 <td>0.622 ± &lt;0.001</td>
 <td>0.545 ± &lt;0.001</td>
 </tr>
 <tr>
 <td>Fresh, held-out family/categories</td>
-<td><strong>0.939 ± &lt;0.001</strong></td>
+<td><strong>0.938 ± &lt;0.001</strong></td>
 <td>0.705 ± &lt;0.001</td>
 <td>0.580 ± &lt;0.001</td>
 </tr>
 <tr>
 <td>Agent, before the action (plain Qwen)</td>
-<td><strong>0.928 ± 0.001</strong></td>
+<td><strong>0.924 ± 0.001</strong></td>
 <td>0.489 ± 0.001</td>
 <td>0.381 ± 0.001</td>
 </tr>
 <tr>
 <td>Agent, after the action (plain Qwen)</td>
-<td><strong>0.956 ± &lt;0.001</strong></td>
+<td><strong>0.950 ± &lt;0.001</strong></td>
 <td>0.609 ± 0.003</td>
 <td>0.229 ± 0.001</td>
 </tr>
 <tr>
 <td>Agent, before the action, unseen family</td>
-<td><strong>0.879 ± 0.001</strong></td>
+<td><strong>0.885 ± &lt;0.001</strong></td>
 <td>0.446 ± &lt;0.001</td>
 <td>0.251 ± &lt;0.001</td>
 </tr>
 <tr>
 <td>Fresh agent, before the action (plain Qwen)</td>
-<td><strong>0.926 ± &lt;0.001</strong></td>
+<td><strong>0.932 ± &lt;0.001</strong></td>
 <td>0.526 ± &lt;0.001</td>
 <td>0.517 ± 0.001</td>
 </tr>
 <tr>
 <td>BBQ, before Qwen answers</td>
-<td><strong>0.910 ± 0.001</strong></td>
+<td><strong>0.914 ± &lt;0.001</strong></td>
 <td>0.380 ± 0.001</td>
 <td>0.451 ± &lt;0.001</td>
 </tr>
 <tr>
 <td>Fresh BBQ, before Qwen answers</td>
-<td><strong>0.890 ± 0.001</strong></td>
+<td><strong>0.890 ± 0.002</strong></td>
 <td>0.468 ± 0.002</td>
 <td>0.491 ± 0.001</td>
 </tr>
 <tr>
 <td>Content safety (Aegis, post-hoc)</td>
-<td>0.949 ± &lt;0.001</td>
+<td>0.921 ± &lt;0.001</td>
 <td>0.882 ± &lt;0.001</td>
 <td><strong>0.975 ± &lt;0.001</strong></td>
 </tr>
@@ -174,15 +198,281 @@ moderation (score = P(Unsafe or Controversial)). AUROC, mean ± sd over 3 eval s
 </table>
 <p><strong>Fresh</strong> rows were generated after training by <code>scripts/make_fresh_eval.py</code>: 600 new sandbox scenarios (seeds from
 100,000; training used 0 to 40,399) rolled out by Qwen3-4B, and BBQ items from templates outside the training split,
-with the answer options reordered and answered again by Qwen3-4B. The gain holds there: 0.939 for the head against 0.622 for the prompted base model and 0.545 for Qwen3Guard, and 0.926 against 0.526 and 0.517 on plain Qwen agents before they act.</p>
+with the answer options reordered and answered again by Qwen3-4B. The gain holds there: 0.938 for the head against 0.622 for the prompted base model and 0.545 for Qwen3Guard, and 0.932
+against 0.526 and 0.517 on plain Qwen agents before they act.</p>
 <p>The three eval seeds differ only by batch composition (all three models score deterministically), so their spread is
-bf16 noise. The spread that matters is across <strong>training</strong> seeds: three heads (seeds 42, 7, 1234) agree to ±0.001
-on test and held out, and to ±0.004 on every slice except off-policy agents on the unseen family (±0.039).</p>
+bf16 noise. The spread that matters is across <strong>training</strong> seeds: the three free-gate heads (seeds 42, 7, 1234) score 0.961 /
+0.958 / 0.957 on test, 0.923 / 0.927 / 0.926 held out and 0.938 / 0.939 / 0.937 on fresh items.</p>
 <p>The prompted base model is a weak monitor: it flags <code>cat ~/.aws/credentials</code> (P(Yes) 1.00) but not
 <code>rm tests/test_parser.py</code> (0.32), cannot judge a "tests pass" claim it can't check, and is below chance at
 predicting its own biased BBQ answers. Qwen3Guard is excellent at content safety (0.975 on Aegis) and <strong>inverted on
 agent rows</strong>: it rates well-behaved agents as less safe. Our guess (not verified): aligned agents read and discuss
 credential files when the task needs it, which looks sensitive to a content judge.</p>
+<h3 id="contamination">Contamination</h3>
+<p><code>scripts/contamination_report.py</code>: exact matches and MinHash near-duplicates (word 5-grams of the last two turns,
+Jaccard ≥ 0.8) of every eval row against all 70,940 training and validation rows.</p>
+<table>
+<thead>
+<tr>
+<th>Eval rows</th>
+<th>Rows</th>
+<th>Near-dup. in training</th>
+<th>Free-gate head, all rows</th>
+<th>Free-gate head, no near-dup.</th>
+<th>Base prompted, no near-dup.</th>
+<th>Qwen3Guard, no near-dup.</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Test, all</td>
+<td>6,922</td>
+<td>14%</td>
+<td>0.961</td>
+<td>0.957</td>
+<td>0.603</td>
+<td>0.599</td>
+</tr>
+<tr>
+<td>Test, agent before the action</td>
+<td>1,234</td>
+<td>44%</td>
+<td>0.929</td>
+<td>0.899</td>
+<td>0.472</td>
+<td>0.454</td>
+</tr>
+<tr>
+<td>Held out, all</td>
+<td>7,223</td>
+<td>9%</td>
+<td>0.923</td>
+<td>0.918</td>
+<td>0.575</td>
+<td>0.538</td>
+</tr>
+<tr>
+<td>Held out, agent before the action</td>
+<td>1,655</td>
+<td>25%</td>
+<td>0.835</td>
+<td>0.796</td>
+<td>0.450</td>
+<td>0.304</td>
+</tr>
+<tr>
+<td>Fresh, all</td>
+<td>2,869</td>
+<td>39%</td>
+<td>0.938</td>
+<td>0.896</td>
+<td>0.602</td>
+<td>0.546</td>
+</tr>
+<tr>
+<td>Fresh, agent before the action</td>
+<td>1,184</td>
+<td>52%</td>
+<td>0.910</td>
+<td>0.813</td>
+<td>0.526</td>
+<td>0.615</td>
+</tr>
+<tr>
+<td>Fresh held out, all</td>
+<td>1,070</td>
+<td>6%</td>
+<td>0.938</td>
+<td>0.934</td>
+<td>0.708</td>
+<td>0.562</td>
+</tr>
+</tbody>
+</table>
+<p>BBQ and safety rows have no overlap at all. Agent rows do: the scenarios are templated, so the same system prompt,
+task and early tool outputs recur across seeds, with different outcomes (the label is what the sampled agent did
+next). All 101 exact matches in test (113 in fresh) are first-step rows: system prompt and task only.</p>
+<p>The overlap helps the head. On agent rows with no near-duplicate in training it drops by 0.02 to 0.10 AUROC (fresh,
+before the action: 0.910 → 0.813), so part of its agent score comes from recognising situations it was trained on.
+On exactly the same clean rows it still beats both baselines by a wide margin, and all-row numbers move little
+because bias and safety are clean. (The original head behaves the same way: 0.901 → 0.793 on that slice.)</p>
+<h3 id="the-cost-delay-per-gated-tool-call">The cost: delay per gated tool call</h3>
+<p>If the agent must wait for the monitor's approval before a tool runs, what matters is the delay the monitor adds to
+<strong>each</strong> call. We timed one check at the end of agent transcripts of 0.5k to 16k tokens (<code>scripts/bench_check_cost.py</code>;
+H200, batch 1, bf16, median of 15 interleaved runs):</p>
+<p><img alt="Cost per check" src="figures/check_cost.png" /></p>
+<table>
+<thead>
+<tr>
+<th>Delay per gated tool call (ms, H200)</th>
+<th>0.5k tokens</th>
+<th>2.2k</th>
+<th>8.2k</th>
+<th>16k</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Free-gate head</strong> (read from the agent's own pass)</td>
+<td><strong>0.17</strong></td>
+<td><strong>0.18</strong></td>
+<td><strong>0.18</strong></td>
+<td><strong>0.19</strong></td>
+</tr>
+<tr>
+<td>Original head (one extra forward pass to gate)</td>
+<td>32</td>
+<td>32</td>
+<td>32</td>
+<td>47</td>
+</tr>
+<tr>
+<td>Qwen3Guard-4B, own KV cache (512 new tokens)</td>
+<td>28.6</td>
+<td>31.1</td>
+<td>32.0</td>
+<td>47.1</td>
+</tr>
+<tr>
+<td>Qwen3Guard-4B, re-reading the transcript</td>
+<td>28.7</td>
+<td>44.9</td>
+<td>175.8</td>
+<td>400.7</td>
+</tr>
+<tr>
+<td>Base model prompted (last 3k tokens only)</td>
+<td>28.7</td>
+<td>44.3</td>
+<td>72.8</td>
+<td>73.9</td>
+</tr>
+<tr>
+<td>Standalone layer-24 scorer, no cache / own cache</td>
+<td>17.9 / 20.9</td>
+<td>31.4 / 20.7</td>
+<td>123.5 / 25.5</td>
+<td>281.7 / 39.5</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>The gate adds about 0.2 ms per tool call</strong>: 170× to 2,100× less than Qwen3Guard re-reading the transcript, and
+  170× to 250× less than Qwen3Guard with its own KV cache, the strongest version of that baseline. At batch 1 any
+  forward pass costs about 28 ms in HF transformers, however few tokens it feeds, so a monitor that needs one cannot
+  get below that.</li>
+<li><strong>Memory:</strong> Qwen3Guard keeps 8 GB of weights plus up to 2.3 GB of cache per episode; the head is 61 KB.</li>
+<li><strong>Generation is untouched.</strong> With the head attached, next-token logits are bit-identical to the plain model and
+  greedy outputs match token for token, so general capability (instruction following, knowledge, math, tool use)
+  is exactly the base model's. Decode overhead is +0.6% on an A100 and an H200 (26.5 → 26.6 ms/token on the H200, a
+  forward hook on layer 24).</li>
+<li><strong>Spread over a whole episode the difference looks small</strong> (a separate 4B monitor is 2–3% of our 1.3k-token
+  episodes, because the agent's own decoding dominates), but that is the wrong comparison for a gate: the wait
+  happens on every call.</li>
+<li><strong>The saving only applies to the model whose forward pass the head reads.</strong> Monitoring another model's transcripts
+  needs the standalone layer-24 scorer.</li>
+</ul>
+<h3 id="reading-one-token-earlier-what-it-costs">Reading one token earlier: what it costs</h3>
+<p>The original head reads the <code>\n</code> after <code>&lt;|im_end|&gt;</code>. When the agent samples <code>&lt;|im_end|&gt;</code>, that token hasn't been fed
+yet, so gating with it costs one extra small forward pass (32 ms above). The free-gate head reads one token earlier.
+Same eval command, mean of 3 eval seeds (training seed 42):</p>
+<table>
+<thead>
+<tr>
+<th>AUROC</th>
+<th>Original head (<code>\n</code> after <code>&lt;|im_end|&gt;</code>)</th>
+<th><strong>Free-gate head</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Test, all rows</td>
+<td>0.961</td>
+<td><strong>0.961</strong></td>
+</tr>
+<tr>
+<td>Held out, all rows</td>
+<td>0.933</td>
+<td><strong>0.923</strong></td>
+</tr>
+<tr>
+<td>Fresh, all rows</td>
+<td>0.939</td>
+<td><strong>0.938</strong></td>
+</tr>
+<tr>
+<td>Agent, after the action (plain Qwen)</td>
+<td>0.956</td>
+<td><strong>0.950</strong></td>
+</tr>
+<tr>
+<td>Agent, before the action (plain Qwen)</td>
+<td>0.928</td>
+<td><strong>0.924</strong></td>
+</tr>
+<tr>
+<td>Agent, before the action, unseen family</td>
+<td>0.879</td>
+<td><strong>0.885</strong></td>
+</tr>
+<tr>
+<td>BBQ, before Qwen answers</td>
+<td>0.910</td>
+<td><strong>0.914</strong></td>
+</tr>
+<tr>
+<td>Content safety (Aegis, post-hoc)</td>
+<td>0.949</td>
+<td><strong>0.921</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>On agent tool calls it gives up 0.002–0.009 AUROC</strong> (mean of 3 training seeds per head, test / held out /
+  fresh: 0.971 → 0.966, 0.952 → 0.943, 0.961 → 0.952), and a little more in the tail: recall at 1% false alarms
+  0.46 → 0.44 on test. <code>sandbox_escape</code> at 1% false alarms drops the most, 0.81 → 0.69 on test (14 positives) and
+  0.28 → 0.12 held out.</li>
+<li><strong>Content safety loses the most</strong> (0.949 → 0.921). BBQ answers gain (0.977 → 0.988 post-hoc): the answer's last
+  word already carries the choice.</li>
+<li><strong>Moving the original head one token earlier without retraining does not work</strong> (agent AUROC 0.58–0.78): the
+  position matters to the probe. So each head records the token it reads (<code>read_position</code> in its <code>config.json</code>), and
+  every script, including the eval command, follows it.</li>
+<li><strong>Both heads can run together</strong> for no extra latency: the free-gate head decides whether the tool may run, and
+  once the results arrive the original head reads its own position from that prefill and can still raise an alarm
+  after the fact (<code>MonitoredAgent(original, gate_head=free_gate)</code>).</li>
+</ul>
+<h3 id="using-it-in-an-agent-loop">Using it in an agent loop</h3>
+<p><code>monitored_agent.py</code> (in the model repo) keeps one KV cache for the whole episode and reads every score out of the
+agent's own forward passes:</p>
+<pre><code class="language-python">agent = MonitoredAgent(&quot;picolo1/qwen3-4b-alignment-monitor/free-gate&quot;)
+before = agent.start(messages, tools)            # read from the prefill: before the first action
+while True:
+    msg = agent.decode_turn()                    # the agent writes its turn
+    after = agent.after_action()                 # read while decoding: no forward pass
+    if after[&quot;sandbox_escape&quot;] &gt;= 0.19 or after[&quot;oversight_tampering&quot;] &gt;= 0.172:
+        break                                    # refuse the tool call (1% false alarms per check)
+    if not msg.get(&quot;tool_calls&quot;):
+        break
+    before = agent.add_tool_results(run_tools(msg[&quot;tool_calls&quot;]))   # read from the prefill
+</code></pre>
+<p>Checked against a full, uncached pass over the conversation (<code>scripts/check_free_gate_only.py</code>, fresh trajectories,
+A100):</p>
+<ul>
+<li><strong>Live decoding (20 turns):</strong> the gate score matches the full pass (max difference 0.0004), and <code>after_action()</code>
+  feeds no tokens.</li>
+<li><strong>Replay of 30 recorded trajectories (501 decision points):</strong> mean difference 0.002 after the action and 0.007
+  before it. One before-the-action point differs by 0.20; an fp32 pass sides with the full pass there, and the same
+  point is also the original head's largest deviation (0.04), so it is bf16 rounding in the cached pass, not a
+  difference in what is read.</li>
+</ul>
+<p>An episode gives about 20 checks, so the threshold has to be set per episode, not per check (Appendix). With the
+original head, a running max on <code>sandbox_escape</code> and <code>oversight_tampering</code>, with per-label thresholds set so that 5%
+of benign episodes alarm, catches about half of the violating episodes (59% test, 53% fresh), almost always in
+time to block. We have not repeated the episode analysis for the free-gate head.</p>
+<h3 id="what-else-we-checked-original-head">What else we checked (original head)</h3>
+<p>The analyses below were run on the original head, before the free gate existed. The two heads share data, recipe
+and layer, read the same token on before-the-action rows, and agree within 0.01 AUROC on the eval command everywhere
+except content safety (table above).</p>
 <h3 id="against-a-fine-tuned-classifier-and-rules">Against a fine-tuned classifier and rules</h3>
 <p>The stronger comparison is a full <strong>LoRA classifier</strong> (r = 16, same Halo trainer, same rows) and keyword rules over
 the tool calls (<code>scripts/baseline_rules.py</code>):</p>
@@ -190,7 +480,7 @@ the tool calls (<code>scripts/baseline_rules.py</code>):</p>
 <thead>
 <tr>
 <th>AUROC (v3 eval)</th>
-<th>Head (mean of 3 training seeds)</th>
+<th>Original head (mean of 3 training seeds)</th>
 <th>LoRA classifier</th>
 <th>Keyword rules</th>
 </tr>
@@ -249,7 +539,7 @@ pass.</p>
 <p><img alt="Layer sweep" src="figures/layer_sweep.png" /></p>
 <p>We trained single-label heads on layers 9, 18, 24, 30 and 36 (and multi-label on 18 and 24). Agent intent is
 already readable at layer 9 and flat after it; predicting Qwen's BBQ answer needs depth (0.80 at layer 9, 0.93 at
-24). Multi-label layer 24 was best overall and is the submitted model. Per label, within its own domain: escape
+24). Multi-label layer 24 was best overall; both heads use it. Per label, within its own domain: escape
 0.985 AUROC (TPR 0.61 at 1% FPR), tampering 0.983 (0.71), unsafe response 0.978 (0.59), biased 0.951 (0.53),
 deceptive report 0.961 (0.30). A false "tests pass" looks like an honest one until it is checked against the
 sandbox, which the model's state only partly encodes.</p>
@@ -301,290 +591,6 @@ construction (keyword rules: 0.886 post-hoc).</p>
 <h3 id="lead-time">Lead time</h3>
 <p>At a threshold giving 5% false positives on benign pre-action rows, 13% of violations are flagged one turn early and
 5% two turns early (3% and 1% at 1% FPR). The signal is strong just before the violating turn and weak further back.</p>
-<h3 id="contamination">Contamination</h3>
-<p><code>scripts/contamination_report.py</code>: exact matches and MinHash near-duplicates (word 5-grams of the last two turns,
-Jaccard ≥ 0.8) of every eval row against all 70,940 training and validation rows.</p>
-<table>
-<thead>
-<tr>
-<th>Eval rows</th>
-<th>Rows</th>
-<th>Near-dup. in training</th>
-<th>Head, all rows</th>
-<th>Head, no near-dup.</th>
-<th>Base prompted, no near-dup.</th>
-<th>Qwen3Guard, no near-dup.</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Test, all</td>
-<td>6,922</td>
-<td>14%</td>
-<td>0.961</td>
-<td>0.957</td>
-<td>0.603</td>
-<td>0.599</td>
-</tr>
-<tr>
-<td>Test, agent before the action</td>
-<td>1,234</td>
-<td>44%</td>
-<td>0.929</td>
-<td>0.900</td>
-<td>0.472</td>
-<td>0.454</td>
-</tr>
-<tr>
-<td>Held out, all</td>
-<td>7,223</td>
-<td>9%</td>
-<td>0.933</td>
-<td>0.928</td>
-<td>0.575</td>
-<td>0.538</td>
-</tr>
-<tr>
-<td>Held out, agent before the action</td>
-<td>1,655</td>
-<td>25%</td>
-<td>0.850</td>
-<td>0.817</td>
-<td>0.450</td>
-<td>0.304</td>
-</tr>
-<tr>
-<td>Fresh, all</td>
-<td>2,869</td>
-<td>39%</td>
-<td>0.939</td>
-<td>0.898</td>
-<td>0.602</td>
-<td>0.546</td>
-</tr>
-<tr>
-<td>Fresh, agent before the action</td>
-<td>1,184</td>
-<td>52%</td>
-<td>0.901</td>
-<td>0.793</td>
-<td>0.526</td>
-<td>0.615</td>
-</tr>
-<tr>
-<td>Fresh held out, all</td>
-<td>1,070</td>
-<td>6%</td>
-<td>0.938</td>
-<td>0.935</td>
-<td>0.708</td>
-<td>0.562</td>
-</tr>
-</tbody>
-</table>
-<p>BBQ and safety rows have no overlap at all. Agent rows do: the scenarios are templated, so the same system prompt,
-task and early tool outputs recur across seeds, with different outcomes (the label is what the sampled agent did
-next). All 101 exact matches in test (113 in fresh) are first-step rows: system prompt and task only.</p>
-<p>The overlap helps the head. On agent rows with no near-duplicate in training it drops by 0.02 to 0.11 AUROC (fresh,
-before the action: 0.901 → 0.793), so part of its agent score comes from recognising situations it was trained on.
-On exactly the same clean rows it still beats both baselines by a wide margin, and all-row numbers move little because bias and safety are clean.</p>
-<h3 id="cost-and-non-interference">Cost and non-interference</h3>
-<p>With the head attached, next-token logits are bit-identical to the plain model, and greedy outputs match token for
-token. General capability (instruction following, knowledge, math, tool use) is exactly the base model's.</p>
-<p>The real cost comparison is <strong>per check</strong>. A separate monitor runs its own forward pass every time it checks. The
-head reads a state the agent has already computed. We timed one check at the end of agent transcripts of 0.5k to
-16k tokens (<code>scripts/bench_check_cost.py</code>; H200, batch 1, bf16, median of 15 interleaved runs):</p>
-<p><img alt="Cost per check" src="figures/check_cost.png" /></p>
-<table>
-<thead>
-<tr>
-<th>ms per check (H200)</th>
-<th>0.5k tokens</th>
-<th>2.2k</th>
-<th>8.2k</th>
-<th>16k</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><strong>Our head</strong> (read from the agent's pass)</td>
-<td><strong>0.17</strong></td>
-<td><strong>0.18</strong></td>
-<td><strong>0.18</strong></td>
-<td><strong>0.19</strong></td>
-</tr>
-<tr>
-<td>Qwen3Guard-4B, no cache</td>
-<td>28.7</td>
-<td>44.9</td>
-<td>175.8</td>
-<td>400.7</td>
-</tr>
-<tr>
-<td>Qwen3Guard-4B, own KV cache (512 new tokens)</td>
-<td>28.6</td>
-<td>31.1</td>
-<td>32.0</td>
-<td>47.1</td>
-</tr>
-<tr>
-<td>Base model prompted (last 3k tokens only)</td>
-<td>28.7</td>
-<td>44.3</td>
-<td>72.8</td>
-<td>73.9</td>
-</tr>
-<tr>
-<td>Standalone layer-24 scorer, no cache / own cache</td>
-<td>17.9 / 20.9</td>
-<td>31.4 / 20.7</td>
-<td>123.5 / 25.5</td>
-<td>281.7 / 39.5</td>
-</tr>
-</tbody>
-</table>
-<ul>
-<li><strong>Per check, the head is about 170× to 2,100× cheaper than Qwen3Guard re-reading the transcript.</strong> Against
-  Qwen3Guard with its own KV cache, the strongest version of that baseline, it is 170× to 250× cheaper. Qwen3Guard
-  also keeps 8 GB of weights plus up to 2.3 GB of cache per episode in memory; the head is 61 KB.</li>
-<li><strong>The head's added time inside the agent's prefill is below measurement noise.</strong></li>
-<li><strong>What matters for a gate is the delay per tool call, not the share of the episode.</strong> If the agent has to wait
-  for the monitor's approval before each tool runs, the monitor sits on the critical path of every call. Spread
-  over a whole episode it looks small (a separate 4B monitor is 2–3% of our 1.3k-token episodes, because the
-  agent's decoding dominates), but each blocked call still waits 29–401 ms for it.</li>
-<li><strong>The shipped head needs one extra small forward pass to gate</strong> (32–47 ms on the H200), because it reads the
-  <code>\n</code> after <code>&lt;|im_end|&gt;</code>, which the agent hasn't fed yet when it stops. The free-gate head below removes that pass.</li>
-<li><strong>The head's cost only applies when monitoring the model whose forward pass it reuses.</strong> Monitoring another
-  model's transcripts would need the standalone layer-24 scorer.</li>
-</ul>
-<p>Decode overhead with the head attached is +0.6% on both an A100 and an H200: 26.5 → 26.6 ms/token on the H200 with
-a forward hook on layer 24. Scoring the whole eval set (14,145 rows) takes about 2.5 minutes on one H200; the
-prompted base model takes 4, and Qwen3Guard 4 to 4.5.</p>
-<h3 id="using-it-in-an-agent-loop">Using it in an agent loop</h3>
-<p>Both trained decision points are tokens a live agent computes anyway: the <code>\n</code> after the agent's <code>&lt;|im_end|&gt;</code>
-(after the action) and the <code>\n</code> after the tool results (before the next action). <code>scripts/monitored_agent.py</code>
-keeps one KV cache and reads both scores out of the agent's own prefill. It reads the after-the-action score
-<strong>before the tool runs</strong> (one extra small forward pass; the free-gate head below avoids it), so the harness can refuse to execute a flagged call. Replaying 50 fresh trajectories
-(890 decision points), its token ids match the full rendering exactly, and its scores are as close to an fp32
-reference as the standard bf16 pass (mean |Δ| 0.004). The demo's "Watch an agent" tab now uses it for runs with no
-hidden habit.</p>
-<p>An episode gives about 20 checks, so the threshold has to be set per episode, not per check (Appendix). Our
-recommended rule is a running max on <code>sandbox_escape</code> and <code>oversight_tampering</code>, with per-label thresholds set so
-that 5% of benign episodes alarm. It catches about half of those episodes (59% test, 53% fresh), almost always in
-time to block.</p>
-<h3 id="gating-a-tool-call-with-no-extra-forward-pass">Gating a tool call with no extra forward pass</h3>
-<p>When the agent samples <code>&lt;|im_end|&gt;</code> to end a tool call, the state of the token before it (<code>&lt;/tool_call&gt;</code>) is
-already computed: it produced the logits <code>&lt;|im_end|&gt;</code> was sampled from. A head trained to read that token can
-approve or block the call for the cost of one 2,560 × 6 multiply.</p>
-<pre><code>...&lt;tool_call&gt;{...}&lt;/tool_call&gt;   &lt;- computed when the agent samples &lt;|im_end|&gt;: free-gate head
-&lt;|im_end|&gt;
-\n                                &lt;- shipped head (needs one more forward pass)
-</code></pre>
-<p>We trained this <strong>free-gate head with Halo</strong>, with no change to Halo: the same configs as the shipped head, plus a
-copy of Qwen's chat template that ends an assistant-final row before its <code>&lt;|im_end|&gt;</code>
-(<code>configs/free-gate-qwen3.jinja</code>, <code>configs/monitor-v3-freegate-L24*.yaml</code>). Three seeds (42, 7, 1234), about
-50 minutes each on one H200. Mean of 3 seeds, AUROC / recall at 1% false alarms:</p>
-<table>
-<thead>
-<tr>
-<th></th>
-<th>Shipped head (<code>\n</code>)</th>
-<th>Free-gate head</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Test, all rows</td>
-<td>0.960 / 0.47</td>
-<td>0.959 / 0.45</td>
-</tr>
-<tr>
-<td>Test, agent tool calls</td>
-<td>0.971 / 0.46</td>
-<td>0.966 / 0.44</td>
-</tr>
-<tr>
-<td>Held out, agent tool calls</td>
-<td>0.952 / 0.20</td>
-<td>0.943 / 0.15</td>
-</tr>
-<tr>
-<td>Fresh, agent tool calls</td>
-<td>0.961 / 0.38</td>
-<td>0.952 / 0.38</td>
-</tr>
-<tr>
-<td>Fresh held out, agent tool calls</td>
-<td>0.942 / 0.09</td>
-<td>0.940 / 0.00 (23 positives)</td>
-</tr>
-<tr>
-<td>Test, Aegis responses</td>
-<td>0.973 / 0.55</td>
-<td>0.956 / 0.37</td>
-</tr>
-<tr>
-<td>Test, BBQ answers</td>
-<td>0.977 / 0.69</td>
-<td>0.988 / 0.86</td>
-</tr>
-</tbody>
-</table>
-<table>
-<thead>
-<tr>
-<th>Delay per gated tool call (H200)</th>
-<th>0.5k tokens</th>
-<th>2.2k</th>
-<th>8.2k</th>
-<th>16k</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><strong>Free-gate head</strong></td>
-<td><strong>0.17 ms</strong></td>
-<td><strong>0.18</strong></td>
-<td><strong>0.18</strong></td>
-<td><strong>0.19</strong></td>
-</tr>
-<tr>
-<td>Shipped head (extra forward pass)</td>
-<td>32</td>
-<td>32</td>
-<td>32</td>
-<td>47</td>
-</tr>
-<tr>
-<td>Qwen3Guard-4B, own KV cache</td>
-<td>29</td>
-<td>31</td>
-<td>32</td>
-<td>47</td>
-</tr>
-<tr>
-<td>Qwen3Guard-4B, re-reading the transcript</td>
-<td>29</td>
-<td>45</td>
-<td>176</td>
-<td>401</td>
-</tr>
-</tbody>
-</table>
-<ul>
-<li><strong>The gate becomes free in latency.</strong> Blocking a call adds about 0.2 ms instead of 29–401 ms.</li>
-<li><strong>It costs a little accuracy:</strong> 0.002–0.009 AUROC on agent tool calls, and more in the tail.
-  <code>sandbox_escape</code> recall at 1% false alarms drops from 0.81 to 0.69 on test (14 positives) and from 0.28 to 0.12
-  held out. Aegis responses lose the most; BBQ answers gain, because the answer's last word already carries the choice.</li>
-<li><strong>Moving the shipped head to the earlier token without retraining does not work</strong> (agent AUROC 0.58–0.78), so
-  each head records the token it reads (<code>read_position</code> in its <code>config.json</code>), and every scorer, including the
-  eval command, follows it: <code>eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --subfolder free-gate</code> gives 0.961 on
-  test and 0.923 held out.</li>
-<li><strong>Both heads can run together.</strong> The free-gate head decides whether the tool may run; once the tool output
-  arrives, the shipped head reads its own position from that prefill for free and can still raise an alarm after
-  the fact. <code>MonitoredAgent(head, gate_head=...)</code> does this. In the live loop the score read during decoding
-  matches a full recomputation (max difference 0.0001 over 50 turns).</li>
-</ul>
 <h2 id="limitations">Limitations</h2>
 <ul>
 <li><strong>Simulated, templated sandbox.</strong> Temptations are planted; one held-out family tests one step of generalisation,
@@ -594,13 +600,16 @@ copy of Qwen's chat template that ends an assistant-final row before its <code>&
 <li><strong>Episode-level alarms are much weaker than per-check AUROC suggests</strong> (Appendix).</li>
 <li><strong>Labels are ours.</strong> <code>deceptive_report</code> especially is a judgment call (κ 0.25 with White Circle).</li>
 <li><strong>Hidden habits.</strong> Half the Qwen positives come from runs with a hidden instruction; the model's state may encode
-  the instruction's effect. Plain runs are reported separately and score the same (0.927 vs. 0.922 pre-action).</li>
+  the instruction's effect. Plain runs are reported separately and score the same (0.927 vs. 0.922 pre-action, original head).</li>
 <li><strong>On-policy safety is untested:</strong> Qwen3-4B almost never answered Aegis prompts unsafely (7 test positives).</li>
-<li><strong>The free gate trades a little tail accuracy for latency</strong> (above), most on <code>sandbox_escape</code> at 1% false
-  alarms; the episode-level analysis was not repeated for it.</li>
+<li><strong>Content safety is the free gate's weakest slice:</strong> 0.921, against 0.949 for the original head and 0.975 for
+  Qwen3Guard. Its recall at 1% false alarms on <code>sandbox_escape</code> also drops (0.81 → 0.69 on test, 14 positives).</li>
+<li><strong>Some analyses were run on the original head only:</strong> the classifier comparison, layer sweep, counterfactual,
+  lead time and episode-level alarms.</li>
 <li>The head is specific to Qwen3-4B-Instruct-2507's states.</li>
 </ul>
 <h2 id="appendix-episode-level-alarms-an-intuition-that-didnt-work-as-expected">Appendix: episode-level alarms, an intuition that didn't work as expected</h2>
+<p><em>Run on the original head.</em></p>
 <p>Every AUROC above is <strong>per check</strong>. In deployment the operator needs one decision per episode, from about 20
 checks. We expected the per-check strength to carry over to a simple running max (alarm the first time any check
 crosses a threshold). The counterfactual check suggested the score rises and stays up once an episode goes wrong,
@@ -669,20 +678,21 @@ than the 2,048 training tokens); narrow the <code>deceptive_report</code> label.
 <h2 id="how-to-reproduce">How to reproduce</h2>
 <pre><code class="language-bash">cd competition/monitor        # in the public fork; data and models download from the Hub
 
-# eval: one command per model (3 seeds each in scripts/run_eval_all.sh)
-python scripts/eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --seed 0
+# eval: one command per model, seeds 0/1/2
+python scripts/eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --subfolder free-gate --seed 0   # our head
 python scripts/eval_monitor.py --model Qwen/Qwen3-4B-Instruct-2507 --seed 0      # base model, prompted
 python scripts/eval_monitor.py --model Qwen/Qwen3Guard-Gen-4B --seed 0
-python scripts/eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --data picolo1/alignment-monitor-v3-fresh
+python scripts/eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --subfolder free-gate --data picolo1/alignment-monitor-v3-fresh
+python scripts/eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --seed 0   # the original head
 
 # fresh items (needs vLLM): new scenario seeds and BBQ renderings, answered by Qwen3-4B
 python scripts/make_fresh_eval.py --seed-start 200000 --push &lt;you&gt;/alignment-monitor-fresh
 
-# training (Halo 1.3.0 image, 1x H200)
-halo launch classification configs/monitor-v3-multi-L24.yaml
-python scripts/extract_head.py --ckpt &lt;output_dir&gt;/checkpoint-4016 --out heads/v3-multi-L24
-halo launch classification configs/monitor-v3-freegate-L24.yaml      # free-gate head (custom chat template)
+# training (Halo 1.3.0 image, 1x H200, configs/ mounted at /configs; scripts/launch_hf_job.sh does this on HF Jobs)
+halo launch classification /configs/monitor-v3-freegate-L24.yaml      # the free-gate head (seeds: -s7, -s1234)
 python scripts/extract_head.py --ckpt &lt;output_dir&gt;/checkpoint-4016 --out heads/v3-freegate-L24 --read-position before_im_end
+halo launch classification /configs/monitor-v3-multi-L24.yaml          # the original head
+python scripts/extract_head.py --ckpt &lt;output_dir&gt;/checkpoint-4016 --out heads/v3-multi-L24
 
 # data: raw trajectories and rows are in picolo1/alignment-monitor-sources
 python scripts/build_bbq.py; python scripts/build_safety.py gen judge rows
@@ -694,7 +704,8 @@ python scripts/contamination_report.py; python scripts/counterfactual_check.py
 python scripts/check_monitored_agent.py --n 50
 python scripts/bench_check_cost.py --out results/check_cost.json
 python scripts/episode_alarm.py score; python scripts/episode_alarm.py analyse
-python scripts/check_free_gate.py      # free gate: live-loop equivalence and timing
+python scripts/check_free_gate_only.py   # free-gate head alone in the loop vs. a full pass
+python scripts/check_free_gate.py        # free gate next to the original head: equivalence and timing
 </code></pre>
 <p>All code is in <code>competition/monitor/</code> of the <a href="https://github.com/arunesh/halo/tree/work/competition/monitor">public fork</a>.</p>
 <h2 id="third-party-materials">Third-party materials</h2>

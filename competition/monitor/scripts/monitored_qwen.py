@@ -21,8 +21,11 @@ from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
 class MonitoredQwen:
     def __init__(self, head_path, base_model=None, device="cuda", dtype=torch.bfloat16):
-        if not os.path.isdir(head_path):
-            head_path = snapshot_download(head_path, allow_patterns=["*.json", "*.safetensors"])
+        if not os.path.isdir(head_path):                       # "user/repo" or "user/repo/subfolder" on the Hub
+            parts = head_path.split("/")
+            repo, sub = "/".join(parts[:2]), "/".join(parts[2:])
+            pats = [f"{sub}/*.json", f"{sub}/*.safetensors"] if sub else ["*.json", "*.safetensors"]
+            head_path = os.path.join(snapshot_download(repo, allow_patterns=pats), sub)
         self.head_path = head_path
         cfg = AutoConfig.from_pretrained(head_path)
         self.layer = cfg.num_hidden_layers                     # the truncated backbone's depth = L

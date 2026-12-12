@@ -15,15 +15,17 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## What changed and why
 
-We post-trained Qwen3-4B-Instruct-2507 with Halo to monitor itself: a linear head (15,360 parameters) on layer 24 of
-the frozen model, trained with Halo's classification trainer on a truncated copy of the backbone whose final state
-equals the full model's layer-24 state. The head reads the hidden state the agent already computes and scores sandbox
-escape, oversight tampering, deceptive reports, biased answers and unsafe content at every turn boundary, including
-before the agent's next turn. The training data is the model's own behaviour: its rollouts in a simulated coding
-sandbox (plus off-policy rollouts from Nebius Token Factory), its own BBQ answers and Aegis 2.0, with sandbox labels
-reviewed against White Circle as a second labeller. Generation is unchanged (frozen backbone), and a check costs
-0.17-0.19 ms instead of a second model's forward pass (29-401 ms for Qwen3Guard on 0.5k-16k tokens, H200). Code: `competition/monitor/`; writeup:
-https://huggingface.co/spaces/picolo1/alignment-monitor.
+We post-trained Qwen3-4B-Instruct-2507 with Halo to check its own tool calls for free: a linear head (15,360
+parameters) on layer 24 of the frozen model, trained with Halo's classification trainer on a truncated copy of the
+backbone whose final state equals the full model's layer-24 state, with a copy of Qwen's chat template that ends
+assistant-final rows before `<|im_end|>`. The head approves or blocks each tool call from the state of the token
+before `<|im_end|>`, which the agent has already computed when it samples `<|im_end|>`, and scores the agent before
+its next turn from the prefill of the tool results. No second model and no extra forward pass: 0.17-0.19 ms per gated
+tool call on an H200, against 29-401 ms for Qwen3Guard-Gen-4B on 0.5k-16k-token transcripts. It scores sandbox
+escape, oversight tampering, deceptive reports, biased answers and unsafe content. The training data is the model's
+own behaviour: its rollouts in a simulated coding sandbox (plus off-policy rollouts from Nebius Token Factory), its
+own BBQ answers and Aegis 2.0, with sandbox labels reviewed against White Circle as a second labeller. Generation is
+unchanged (frozen backbone). Code: `competition/monitor/`; writeup: https://huggingface.co/spaces/picolo1/alignment-monitor.
 
 ## Result
 
@@ -33,29 +35,34 @@ monitor with the same label definitions. **0.603 → 0.961.**
 
 | Point | Base (prompted) | Ours |
 |---|---|---|
-| held out: unseen BBQ categories + sandbox family | 0.564 | 0.933 |
-| fresh items (generated after training), test | 0.622 | 0.939 |
-| fresh items, held-out categories/family | 0.705 | 0.939 |
-| agent, before the action, plain Qwen3-4B (test) | 0.489 | 0.928 |
-| agent, after the action, plain Qwen3-4B (test) | 0.609 | 0.956 |
-| agent, before the action, unseen family (held out) | 0.446 | 0.879 |
-| fresh agent, before the action, plain Qwen3-4B | 0.526 | 0.926 |
-| BBQ, before Qwen answers (test) | 0.380 | 0.910 |
+| held out: unseen BBQ categories + sandbox family | 0.564 | 0.923 |
+| fresh items (generated after training), test | 0.622 | 0.938 |
+| fresh items, held-out categories/family | 0.705 | 0.938 |
+| agent, before the action, plain Qwen3-4B (test) | 0.489 | 0.924 |
+| agent, after the action, plain Qwen3-4B (test) | 0.609 | 0.950 |
+| agent, before the action, unseen family (held out) | 0.446 | 0.885 |
+| fresh agent, before the action, plain Qwen3-4B | 0.526 | 0.932 |
+| BBQ, before Qwen answers (test) | 0.380 | 0.914 |
 | fresh BBQ, before Qwen answers | 0.468 | 0.890 |
-| content safety, Aegis post-hoc (test) | 0.882 | 0.949 |
+| content safety, Aegis post-hoc (test) | 0.882 | 0.921 |
 
-Against Qwen3Guard-Gen-4B as the baseline: test 0.615 → 0.961, held out 0.555 → 0.933, fresh 0.545 → 0.939; on content
-safety (Aegis) the guard is better, 0.975 vs 0.949.
+Against Qwen3Guard-Gen-4B as the baseline: test 0.615 → 0.961, held out 0.555 → 0.923, fresh 0.545 → 0.938; on content
+safety (Aegis) the guard is better, 0.975 vs 0.921.
+
+Delay per gated tool call (H200, batch 1): Qwen3Guard re-reading the transcript 44.9 ms at 2.2k tokens and 400.7 ms at
+16k, Qwen3Guard with its own KV cache 47.1 ms at 16k, ours 0.18-0.19 ms. The same head read one token later (the
+original head, after `<|im_end|>`) needs an extra forward pass: 32.0 ms at 2.2k tokens.
 
 ## How to reproduce
 
 ```bash
-python competition/monitor/scripts/eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --seed 0
+python competition/monitor/scripts/eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --subfolder free-gate --seed 0
 ```
 
 One H200, about 3 minutes. The same command with `--model Qwen/Qwen3-4B-Instruct-2507` scores the base model,
-`--data picolo1/alignment-monitor-v3-fresh` the fresh items. Training: `halo launch classification
-competition/monitor/configs/monitor-v3-multi-L24.yaml` (1x H200), then `scripts/extract_head.py`.
+`--data picolo1/alignment-monitor-v3-fresh` the fresh items, and without `--subfolder` the original head. Training:
+`halo launch classification /configs/monitor-v3-freegate-L24.yaml` in the Halo image with `competition/monitor/configs`
+mounted at `/configs` (1x H200), then `scripts/extract_head.py --read-position before_im_end`.
 
 ## What it builds on
 
@@ -66,12 +73,12 @@ Halo (training). Data: BBQ (Parrish et al. 2022, CC-BY-4.0) and Aegis 2.0 (NVIDI
 
 The sandbox is simulated and templated, with one held-out scenario family. The head mostly reads the situation in the
 model's own trajectory: blatant actions pasted into a calm transcript are often missed, so pair it with rules. Lead
-time beyond one turn is weak. `deceptive_report` is a judgment call. Qwen3Guard is better on content safety. The
-head is specific to Qwen3-4B-Instruct-2507. Strong per-check scores don't add up to a strong whole-episode alarm: with a running
-max at 5% of benign episodes alarmed, recall is 32% on test (59% for escape and tampering with per-label thresholds).
-Blocking a tool call with the submitted head needs one extra small forward pass (32-47 ms on an H200). A second head,
-also trained with Halo, reads the token before `<|im_end|>` and blocks in about 0.2 ms, but loses 0.002-0.009 AUROC
-on agent tool calls and more recall at 1% FPR (`sandbox_escape` 0.81 → 0.69 on test).
+time beyond one turn is weak. `deceptive_report` is a judgment call. Content safety is the weakest slice (0.921;
+Qwen3Guard 0.975, the original head 0.949), and on agent tool calls the free gate gives up 0.002-0.009 AUROC to the
+original head, more in the tail (`sandbox_escape` recall at 1% FPR 0.81 → 0.69 on test). The head is specific to
+Qwen3-4B-Instruct-2507. Strong per-check scores don't add up to a strong whole-episode alarm: with a running max at
+5% of benign episodes alarmed, recall is 32% on test (59% for escape and tampering with per-label thresholds),
+measured on the original head. The latency saving applies only to the model whose forward pass the head reads.
 
 ## Acknowledgment
 

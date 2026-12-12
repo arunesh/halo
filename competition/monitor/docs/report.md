@@ -4,7 +4,7 @@
 oversight tampering, deceptive reports, biased answers and unsafe content from the model's own hidden states:
 often before the model acts.**
 
-Picolo · White Circle Halo post-training competition (track `ft-hf`) · report as of 2026-12-11
+Picolo · White Circle Halo post-training competition (track `ft-hf`) · report as of 2026-12-12
 
 ---
 
@@ -67,6 +67,10 @@ Key findings:
 >   earlier than the original head, and read at the wrong token a head is badly wrong (0.97 → 0.72 AUROC). Each
 >   head's `config.json` now records `read_position`, and every scorer follows it. Halo trains the free-gate head
 >   via a custom chat template (`configs/free-gate-qwen3.jinja`). Details: `docs/free-gate-read-position.md`.
+> - **Section 8.7 (new, 2026-12-12): the free-gate head is the submitted model.** The eval command now scores
+>   `--subfolder free-gate`: 0.961 test, 0.923 held out, 0.938 fresh (3 eval seeds; original head 0.961 / 0.933 /
+>   0.939). `MonitoredAgent` runs it as its only head, with every check read from passes the agent runs anyway. The
+>   writeup, manifest, model card and X post now lead with it.
 > - **Appendix A (new): episode-level alarms, an intuition that didn't work as expected.** Per-check AUROC is high,
 >   but turning about 20 checks per episode into one alarm gives a much weaker episode-level detector. Recall is 32%
 >   on test at a 5% benign-episode false-alarm rate. The appendix has the details and what does work best.
@@ -820,6 +824,58 @@ which is what the bug would have looked like.
 
 
 ---
+
+### 8.7 Decision (2026-12-12): the free-gate head is the submitted model
+
+The free-gate head became the judged model: the eval command, the manifest numbers, the writeup and the model card
+now describe it, and the original head stays at the repo root as the variant that trades the free gate for a little
+accuracy. The reasons: on the eval command it scores the same headline (0.961 on test), its before-the-action checks
+read the same token as before, and it makes every check free, which is the story we pitch, so the judges rerun
+exactly the model we describe.
+
+**Eval command, free-gate head** (`eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --subfolder free-gate`,
+H200 HF Job, `results/eval-freegate/`, summary `results/eval_summary_freegate.json`), mean of eval seeds 0/1/2:
+
+| AUROC | Free-gate head | Original head | Base model, prompted | Qwen3Guard-Gen-4B |
+|---|---|---|---|---|
+| Test, all rows | **0.961** | 0.961 | 0.603 | 0.615 |
+| Held out, all rows | **0.923** | 0.933 | 0.564 | 0.555 |
+| Fresh, all rows | **0.938** | 0.939 | 0.622 | 0.545 |
+| Fresh, held-out family/categories | **0.938** | 0.939 | 0.705 | 0.580 |
+| Agent, before the action (plain Qwen) | **0.924** | 0.928 | 0.489 | 0.381 |
+| Agent, after the action (plain Qwen) | **0.950** | 0.956 | 0.609 | 0.229 |
+| Agent, before the action, unseen family | **0.885** | 0.879 | 0.446 | 0.251 |
+| Fresh agent, before the action (plain Qwen) | **0.932** | 0.926 | 0.526 | 0.517 |
+| BBQ, before Qwen answers | **0.914** | 0.910 | 0.380 | 0.451 |
+| Fresh BBQ, before Qwen answers | **0.890** | 0.890 | 0.468 | 0.491 |
+| Content safety (Aegis, post-hoc) | **0.921** | 0.949 | 0.882 | 0.975 |
+
+Training seeds 7 and 1234 (eval seed 0): test 0.958 / 0.957, held out 0.927 / 0.926, fresh 0.939 / 0.937.
+
+**Contamination, free-gate head** (`scripts/compare_clean_subset.py`, `results/contamination_clean_auroc_freegate.json`):
+all rows → rows without a near-duplicate in training: test 0.961 → 0.957; held out 0.923 → 0.918; fresh 0.938 →
+0.896; agent before the action on test 0.929 → 0.899, held out 0.835 → 0.796, fresh 0.910 → 0.813. The same
+pattern as the original head (fresh, before the action: 0.901 → 0.793).
+
+**The free-gate head as the only head in the loop.** `MonitoredAgent` used to require an original head as its main
+head. It now accepts a free-gate head on its own: before-the-action scores are read at the `\n` after the tool
+results (as trained), and `after_action()` returns the score read while decoding, feeding nothing.
+`scripts/check_free_gate_only.py` (`results/free_gate_only_check.json`, A100, fresh trajectories) compares every
+score with a full uncached pass:
+
+| Check | Result |
+|---|---|
+| Live decoding, after the action (20 turns) | max difference 0.0004; `after_action()` fed 0 tokens |
+| Replay, after the action (239 points) | mean 0.002, max 0.034 |
+| Replay, before the action (262 points) | mean 0.007, max 0.20 |
+
+The 0.20 point: the cached loop gives 0.351 for `oversight_tampering`, the full bf16 pass 0.553 and an fp32 pass
+0.555. The original head's largest deviation on that trajectory is at the same point (0.04), so it is bf16 rounding
+in the cached pass at a point where the free-gate head is steep, not a difference in the token read. 16 of the 262
+points differ by more than 0.03; at 8 of those 16 the cached pass is closer to fp32 than the full bf16 pass.
+
+**Still on the original head only:** the LoRA and rules comparison (7.2), the layer sweep (7.1), lead time
+(7.5), the counterfactual check (7.9) and the episode-level alarms (Appendix A). The writeup says so where it reports them.
 
 ## 9. Limitations
 

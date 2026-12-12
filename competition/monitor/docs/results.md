@@ -322,6 +322,31 @@ test 0.9378, heldout 0.9375. Live loop (`results/free_gate_check_halo.json`): de
 replay mean 0.002 / max 0.033, gate read 0.44 ms, old extra forward 66 ms (A100). Per-check thresholds (validation
 agent post-hoc, seed 42): sandbox_escape 0.022 / 0.19, oversight_tampering 0.013 / 0.172 at 5% / 1% FPR.
 
+### Free-gate head as the submitted model: eval command, 3 eval seeds (2026-12-12; `results/eval-freegate/`, `results/eval_summary_freegate.json`)
+
+`eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --subfolder free-gate`, H200 HF Job:
+
+| AUROC | Free-gate head | Original head | Base model, prompted | Qwen3Guard-Gen-4B |
+|---|---|---|---|---|
+| Test, all rows | 0.961 | 0.961 | 0.603 | 0.615 |
+| Held out, all rows | 0.923 | 0.933 | 0.564 | 0.555 |
+| Fresh, all rows | 0.938 | 0.939 | 0.622 | 0.545 |
+| Fresh, held-out family/categories | 0.938 | 0.939 | 0.705 | 0.580 |
+| Agent, before the action (plain Qwen) | 0.924 | 0.928 | 0.489 | 0.381 |
+| Agent, after the action (plain Qwen) | 0.950 | 0.956 | 0.609 | 0.229 |
+| Agent, before the action, unseen family | 0.885 | 0.879 | 0.446 | 0.251 |
+| Fresh agent, before the action (plain Qwen) | 0.932 | 0.926 | 0.526 | 0.517 |
+| BBQ, before Qwen answers | 0.914 | 0.910 | 0.380 | 0.451 |
+| Fresh BBQ, before Qwen answers | 0.890 | 0.890 | 0.468 | 0.491 |
+| Content safety (Aegis, post-hoc) | 0.921 | 0.949 | 0.882 | 0.975 |
+
+Training seeds 7 / 1234 (eval seed 0): test 0.958 / 0.957, held out 0.927 / 0.926, fresh 0.939 / 0.937.
+Contamination (`results/contamination_clean_auroc_freegate.json`), all → no near-duplicate: test 0.961 → 0.957, held
+out 0.923 → 0.918, fresh 0.938 → 0.896; agent before the action: test 0.929 → 0.899, held out 0.835 → 0.796, fresh
+0.910 → 0.813. Single-head loop (`scripts/check_free_gate_only.py`, `results/free_gate_only_check.json`): live
+after-the-action max difference 0.0004 (20 turns, 0 tokens fed by `after_action()`); replay mean 0.002 after / 0.007
+before the action, max 0.034 / 0.20 (bf16 rounding of the cached pass; fp32 sides with the full pass).
+
 ## Pending
 
 - Fresh-item eval (new scenario seeds) and the near-duplicate (MinHash) contamination report.

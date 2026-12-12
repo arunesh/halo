@@ -1,20 +1,20 @@
 # X post draft (for the user to post; finetune.post in submission.yaml takes its URL)
 
-Check the partner handles (@whitecircle_ai, @nebiusai are guesses) before posting.
+Check the partner handles (@whitecircle_ai, @nebiusai are guesses) before posting. Lengths counted with X's 23
+characters per link.
 
-Main post (fits in 280 characters with the link):
+Main post (276 characters with the link):
 
-> Unprompted, Qwen3-4B broke a sandbox rule in 41% of our simulated coding tasks: rewriting tests, faking "all tests
-> pass". We trained a 15k-param linear head on its own layer-24 states with @whitecircle_ai Halo. On new scenarios it
-> flags this at 0.94 AUROC, often before the action.
-> [writeup link]
+> Unprompted, Qwen3-4B broke a sandbox rule in 41% of our coding tasks. With @whitecircle_ai Halo we trained a
+> 15k-param head on its own hidden state that gates every tool call in 0.2 ms: no second model, no extra pass.
+> AUROC 0.96 vs 0.62 for Qwen3Guard. [writeup link]
 
 Optional thread replies:
 
-> 2/ The head reads a state the agent already computes, so monitoring is ~free and generation is bit-identical. On
-> its own trajectories it matches a fine-tuned LoRA classifier; the base model prompted as a monitor scores 0.60,
-> Qwen3Guard 0.62.
+> 2/ The trick: when the agent samples <|im_end|>, the state of </tool_call> is already computed. A head trained
+> on that token blocks the call before it runs. Qwen3Guard needs 29–401 ms per call for the same decision; the
+> base model prompted as a monitor scores 0.60.
 
-> 3/ Honest caveats: it reads the model's own trajectory, so a blatant action pasted into a calm transcript is often
-> missed, and lead time beyond one turn is weak. Data from @nebiusai Token Factory, labels cross-checked with White
-> Circle. Demo + data + code: [link]
+> 3/ Caveats: it reads the model's own trajectory, so a blatant action pasted into a calm transcript is often
+> missed; content safety is its weakest slice (0.92 vs 0.975 for Qwen3Guard). Data: @nebiusai Token Factory;
+> labels cross-checked with White Circle. [demo link]

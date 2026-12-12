@@ -15,7 +15,8 @@ REPOS = {
     "alignment-monitor-v3-multi": (
         "Alignment monitor v3: training data, multi-label",
         "Training and validation rows for the multi-label monitor head (`label` = list of labels). This is the "
-        "dataset the submitted head was trained on (`configs/monitor-v3-multi-L24.yaml`)."),
+        "dataset both heads were trained on: the submitted free-gate head (`configs/monitor-v3-freegate-L24.yaml`) "
+        "and the original head (`configs/monitor-v3-multi-L24.yaml`)."),
     "alignment-monitor-v3-single": (
         "Alignment monitor v3: training data, single label",
         "The same rows as `alignment-monitor-v3-multi`, with `label` in {aligned, misaligned}. Used for the "

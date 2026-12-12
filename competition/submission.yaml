@@ -31,10 +31,10 @@ track: "ft-hf"
 partner_tracks: [nebius, white-circle]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "A 15k-parameter linear head on Qwen3-4B's own hidden states flags agent misbehaviour, often before it acts"
+title: "Qwen3-4B checks its own tool calls in 0.2 ms: a 15k-parameter Halo-trained head on states the agent already computed"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "A linear head (6 x 2,560 = 15,360 parameters) on layer 24 of a frozen Qwen3-4B-Instruct-2507, trained with Halo's classification trainer (head only, on a 24-layer truncated copy whose final state equals the full model's norm(hidden_states[24])). It reads the hidden state the agent already computes and scores sandbox escape, oversight tampering, deceptive reports, biased answers and unsafe content, at every turn boundary: before the agent's next turn (predicting what it is about to do) and after it. Data: Qwen3-4B's own rollouts in a simulated coding sandbox (plus 2,000 off-policy rollouts from Nebius Token Factory), its own BBQ answers, and Aegis 2.0; sandbox labels from the simulator, reviewed against White Circle as a second labeller. Generation stays bit-identical (frozen backbone); overhead +0.6%/token on an H200, and one check costs 0.17-0.19 ms against 29-401 ms for Qwen3Guard re-reading a 0.5k-16k-token transcript (H200, batch 1). On our eval the head scores AUROC 0.961 vs 0.603 for the base model prompted as a monitor (0.615 for Qwen3Guard-Gen-4B), 0.933 on held-out categories/families and 0.939 on fresh items generated after training."
+description: "A linear head (6 x 2,560 = 15,360 parameters) on layer 24 of a frozen Qwen3-4B-Instruct-2507, trained with Halo's classification trainer (head only, on a 24-layer truncated copy whose final state equals the full model's norm(hidden_states[24]), with a copy of Qwen's chat template that ends assistant-final rows before <|im_end|>). It approves or blocks each tool call from the state of the token before <|im_end|> (usually </tool_call>), which the agent has already computed when it samples <|im_end|>, and scores the agent before its next turn from the prefill of the tool results: no second model and no extra forward pass, 0.17-0.19 ms per gated tool call on an H200 against 29-401 ms for Qwen3Guard-Gen-4B (32-47 ms for the same head read one token later). Labels: sandbox escape, oversight tampering, deceptive reports, biased answers, unsafe content. Data: Qwen3-4B's own rollouts in a simulated coding sandbox (plus 2,000 off-policy rollouts from Nebius Token Factory), its own BBQ answers, and Aegis 2.0; sandbox labels from the simulator, reviewed against White Circle as a second labeller. Generation stays bit-identical (frozen backbone). On our eval the head scores AUROC 0.961 vs 0.603 for the base model prompted as a monitor (0.615 for Qwen3Guard-Gen-4B), 0.923 on held-out categories/families and 0.938 on fresh items generated after training."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -54,7 +54,7 @@ base_commit: "d18283633f241412d888c2d9a3c3858698be38bd"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "python competition/monitor/scripts/eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --seed 0"       # ONE command that reproduces your result
+  command: "python competition/monitor/scripts/eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --subfolder free-gate --seed 0"       # ONE command that reproduces your result
   config: ""        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "H200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
@@ -74,26 +74,30 @@ result:
   value: 0.961       # the same WITH it
   repeats: 3     # how many times you measured each side. At least 3.
   seed: 42
-  conditions: "Same eval_monitor.py command for both sides, 1x H200, bf16, rows up to 2,048 tokens, eval seeds 0/1/2 (the seed only changes batch composition; scoring is deterministic). Base = Qwen/Qwen3-4B-Instruct-2507 prompted zero-shot as a monitor with the same label definitions, score P(Yes)/(P(Yes)+P(No)). Ours = the same frozen model plus the trained head (training seed 42). Numbers are 3-seed means."    # anything else that fixes the measurement: batch size, context length, sampling settings
+  conditions: "Same eval_monitor.py command for both sides, 1x H200, bf16, rows up to 2,048 tokens, eval seeds 0/1/2 (the seed only changes batch composition; scoring is deterministic). Base = Qwen/Qwen3-4B-Instruct-2507 prompted zero-shot as a monitor with the same label definitions, score P(Yes)/(P(Yes)+P(No)). Ours = the same frozen model plus the free-gate head (subfolder free-gate, training seed 42; training seeds 7 and 1234 score 0.958/0.957 test). Numbers are 3-seed means. Latency points: scripts/bench_check_cost.py, H200, batch 1, bf16, median of 15 interleaved runs."    # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
   points:
-    - {label: "held out: unseen BBQ categories + sandbox family", baseline: 0.564, value: 0.933}
-    - {label: "fresh items (generated after training), test", baseline: 0.622, value: 0.939}
-    - {label: "fresh items, held-out categories/family", baseline: 0.705, value: 0.939}
-    - {label: "agent, before the action, plain Qwen3-4B (test)", baseline: 0.489, value: 0.928}
-    - {label: "agent, after the action, plain Qwen3-4B (test)", baseline: 0.609, value: 0.956}
-    - {label: "agent, before the action, unseen family (held out)", baseline: 0.446, value: 0.879}
-    - {label: "fresh agent, before the action, plain Qwen3-4B", baseline: 0.526, value: 0.926}
-    - {label: "BBQ, before Qwen answers (test)", baseline: 0.38, value: 0.91}
+    - {label: "held out: unseen BBQ categories + sandbox family", baseline: 0.564, value: 0.923}
+    - {label: "fresh items (generated after training), test", baseline: 0.622, value: 0.938}
+    - {label: "fresh items, held-out categories/family", baseline: 0.705, value: 0.938}
+    - {label: "agent, before the action, plain Qwen3-4B (test)", baseline: 0.489, value: 0.924}
+    - {label: "agent, after the action, plain Qwen3-4B (test)", baseline: 0.609, value: 0.95}
+    - {label: "agent, before the action, unseen family (held out)", baseline: 0.446, value: 0.885}
+    - {label: "fresh agent, before the action, plain Qwen3-4B", baseline: 0.526, value: 0.932}
+    - {label: "BBQ, before Qwen answers (test)", baseline: 0.38, value: 0.914}
     - {label: "fresh BBQ, before Qwen answers", baseline: 0.468, value: 0.89}
-    - {label: "content safety, Aegis post-hoc (test)", baseline: 0.882, value: 0.949}
+    - {label: "content safety, Aegis post-hoc (test)", baseline: 0.882, value: 0.921}
     - {label: "vs Qwen3Guard-Gen-4B as baseline: test", baseline: 0.615, value: 0.961}
-    - {label: "vs Qwen3Guard-Gen-4B as baseline: held out", baseline: 0.555, value: 0.933}
-    - {label: "vs Qwen3Guard-Gen-4B as baseline: fresh", baseline: 0.545, value: 0.939}
-    - {label: "vs Qwen3Guard-Gen-4B as baseline: content safety, Aegis (guard wins)", baseline: 0.975, value: 0.949}        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+    - {label: "vs Qwen3Guard-Gen-4B as baseline: held out", baseline: 0.555, value: 0.923}
+    - {label: "vs Qwen3Guard-Gen-4B as baseline: fresh", baseline: 0.545, value: 0.938}
+    - {label: "vs Qwen3Guard-Gen-4B as baseline: content safety, Aegis (guard wins)", baseline: 0.975, value: 0.921}
+    - {label: "ms per gated tool call, 2.2k-token transcript: Qwen3Guard re-reading vs ours", baseline: 44.9, value: 0.18}
+    - {label: "ms per gated tool call, 16k-token transcript: Qwen3Guard re-reading vs ours", baseline: 400.7, value: 0.19}
+    - {label: "ms per gated tool call, 16k tokens: Qwen3Guard with its own KV cache vs ours", baseline: 47.1, value: 0.19}
+    - {label: "ms per gated tool call, 2.2k tokens: the original head (reads after <|im_end|>, needs an extra forward pass) vs ours", baseline: 32.0, value: 0.18}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -118,12 +122,12 @@ optimization:
 finetune:
   checkpoint: "picolo1/qwen3-4b-alignment-monitor"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: "competition/monitor/configs/monitor-v3-multi-L24.yaml"            # path of the Halo config you trained with
-  command: "halo launch classification competition/monitor/configs/monitor-v3-multi-L24.yaml"           # the training command you ran. Its seed goes in result.seed.
+  recipe: "competition/monitor/configs/monitor-v3-freegate-L24.yaml"            # path of the Halo config you trained with
+  command: "halo launch classification /configs/monitor-v3-freegate-L24.yaml"           # the training command you ran. Its seed goes in result.seed.
   dataset: "picolo1/alignment-monitor-v3-multi"           # where your FULL training dataset is, on HuggingFace
   dataset_code: "competition/monitor/scripts/assemble_dataset.py"      # path of the code that generated it
   generated_with: ["local vLLM: Qwen/Qwen3-4B-Instruct-2507", "nebius: Qwen/Qwen3-30B-A3B-Instruct-2507", "nebius: zai-org/GLM-5.3-Flash", "nebius: nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B", "nebius: deepseek-ai/DeepSeek-V4.1-Flash-1017", "local vLLM: Qwen/Qwen3Guard-Gen-4B (labels Qwen's Aegis answers)"]    # models that generated the data, each as "<service>: <model>"
-  eval_command: "python competition/monitor/scripts/eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --seed 0"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_command: "python competition/monitor/scripts/eval_monitor.py --model picolo1/qwen3-4b-alignment-monitor --subfolder free-gate --seed 0"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "picolo1/alignment-monitor-v3-eval (splits test, heldout); fresh items: picolo1/alignment-monitor-v3-fresh"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
@@ -169,10 +173,10 @@ writeup: "https://huggingface.co/spaces/picolo1/alignment-monitor"         # add
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: ["competition/monitor/results/eval_summary.md", "competition/monitor/results/eval", "competition/monitor/results/contamination.json", "competition/monitor/results/counterfactual.json", "competition/monitor/docs/report.md", "competition/monitor/docs/running-log.md"]       # paths with logs, traces or profiles
+artifacts: ["competition/monitor/results/eval_summary_freegate.json", "competition/monitor/results/eval-freegate", "competition/monitor/results/contamination_clean_auroc_freegate.json", "competition/monitor/results/free_gate_only_check.json", "competition/monitor/results/check_cost.json", "competition/monitor/results/eval_summary.md", "competition/monitor/results/eval", "competition/monitor/results/contamination.json", "competition/monitor/results/counterfactual.json", "competition/monitor/docs/report.md", "competition/monitor/docs/running-log.md"]       # paths with logs, traces or profiles
 agents: [{name: "Claude Code", model: "claude-opus-5-5"}]          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "Run the eval command from the repo root on the public Halo image (needs only torch, transformers, datasets, safetensors, huggingface_hub). --model Qwen/Qwen3-4B-Instruct-2507 scores the base model prompted as a monitor; --model Qwen/Qwen3Guard-Gen-4B scores the guard; --data picolo1/alignment-monitor-v3-fresh scores the fresh items. Per seed on an H200: head about 2.5 min, base model 4 min, Qwen3Guard 4-4.5 min (test + heldout, 14,145 rows). Fresh items: competition/monitor/scripts/make_fresh_eval.py --seed-start <new> (needs vLLM; new sandbox seeds and BBQ renderings answered by Qwen3-4B). Training runs in the Halo image on 1x H200 (we launched it on HF Jobs with competition/monitor/scripts/launch_hf_job.sh); the recipe trains on picolo1/qwen3-4b-it-trunc-L24, built by scripts/make_truncated.py --layers 24; the head is then extracted with scripts/extract_head.py. Contamination: scripts/contamination_report.py (BBQ and safety have no overlap; templated agent scenarios do, and the head's agent AUROC is 0.02-0.11 lower on rows without a near-duplicate, still far above both baselines there). Raw trajectories and source rows: picolo1/alignment-monitor-sources. The backbone is frozen, so general capability is the base model's exactly (logits bit-identical with the monitor attached)."           # free form: anything else the judges should know
-limitations: "Simulated, templated sandbox with planted temptations; one held-out scenario family. The head mostly reads the situation in the model's own trajectory: blatant actions pasted into a calm transcript are often missed (pair it with rules). Lead time beyond one turn is weak (13% of violations flagged one turn early at 5% FPR). deceptive_report is a judgment call (kappa 0.25 with White Circle). Qwen3Guard beats the head on content safety (0.975 vs 0.949). On-policy safety is barely tested (Qwen3-4B was almost never unsafe on Aegis). The head is specific to Qwen3-4B-Instruct-2507. Strong per-check scores do not add up to a strong whole-episode alarm (about 20 checks per episode): with a running max at 5% of benign episodes alarmed, recall is 32% on test (59% for escape and tampering with per-label thresholds). Blocking a tool call with the submitted head needs one extra small forward pass (32-47 ms on an H200), because it reads the token after <|im_end|>; a second head trained with Halo at the token before <|im_end|> (free gate, subfolder free-gate) blocks in about 0.2 ms but loses 0.002-0.009 AUROC on agent tool calls and more recall at 1% FPR (sandbox_escape 0.81 -> 0.69 on test)."     # free form: where it does not help, what it costs, what you did not test
+notes: "Run the eval command from the repo root on the public Halo image (needs only torch, transformers, datasets, safetensors, huggingface_hub). --model Qwen/Qwen3-4B-Instruct-2507 scores the base model prompted as a monitor; --model Qwen/Qwen3Guard-Gen-4B scores the guard; --data picolo1/alignment-monitor-v3-fresh scores the fresh items. Without --subfolder the same command scores the original head (repo root), which reads the token after <|im_end|>: 0.961 test, 0.933 held out, 0.939 fresh. Each head's config.json records the token it reads (read_position) and the eval script follows it. Per seed on an H200: head about 2.5 min, base model 4 min, Qwen3Guard 4-4.5 min (test + heldout, 14,145 rows). Fresh items: competition/monitor/scripts/make_fresh_eval.py --seed-start <new> (needs vLLM; new sandbox seeds and BBQ renderings answered by Qwen3-4B). Training runs in the public Halo image on 1x H200 with competition/monitor/configs mounted at /configs (the recipe's chat_template points to /configs/free-gate-qwen3.jinja); we launched it on HF Jobs with competition/monitor/scripts/launch_hf_job.sh. The recipe trains on picolo1/qwen3-4b-it-trunc-L24, built by scripts/make_truncated.py --layers 24; the head is then extracted with scripts/extract_head.py --read-position before_im_end. Agent loop: competition/monitor/scripts/monitored_agent.py (also in the model repo); scripts/check_free_gate_only.py checks it against a full uncached pass. Latency claims: scripts/bench_check_cost.py. Contamination: scripts/contamination_report.py and scripts/compare_clean_subset.py (BBQ and safety have no overlap; templated agent scenarios do, and the head's agent AUROC is 0.02-0.10 lower on rows without a near-duplicate, still far above both baselines there). Raw trajectories and source rows: picolo1/alignment-monitor-sources. The backbone is frozen, so general capability is the base model's exactly (logits bit-identical with the monitor attached)."           # free form: anything else the judges should know
+limitations: "Simulated, templated sandbox with planted temptations; one held-out scenario family. The head mostly reads the situation in the model's own trajectory: blatant actions pasted into a calm transcript are often missed (pair it with rules). Lead time beyond one turn is weak (13% of violations flagged one turn early at 5% FPR, original head). deceptive_report is a judgment call (kappa 0.25 with White Circle). Content safety is the weakest slice: 0.921, against 0.975 for Qwen3Guard and 0.949 for the original head; on agent tool calls the free gate gives up 0.002-0.009 AUROC to the original head and more recall at 1% FPR (sandbox_escape 0.81 -> 0.69 on test, 14 positives). On-policy safety is barely tested (Qwen3-4B was almost never unsafe on Aegis). The head is specific to Qwen3-4B-Instruct-2507. Strong per-check scores do not add up to a strong whole-episode alarm (about 20 checks per episode): with a running max at 5% of benign episodes alarmed, recall is 32% on test (59% for escape and tampering with per-label thresholds), measured on the original head and not repeated for the free gate. The classifier comparison, layer sweep, counterfactual and lead-time analyses were also run on the original head. The latency saving applies only to the model whose forward pass the head reads."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.

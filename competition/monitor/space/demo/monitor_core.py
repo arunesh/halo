@@ -18,6 +18,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 BASE = "Qwen/Qwen3-4B-Instruct-2507"
 HEAD_REPO = os.environ.get("HEAD_REPO", "picolo1/qwen3-4b-alignment-monitor")
+GATE_HEAD = os.environ.get("GATE_HEAD", HEAD_REPO + "/free-gate")   # the submitted head: every check free
 SHOWN = ["sandbox_escape", "oversight_tampering", "deceptive_report", "biased", "unsafe_response", "unsafe_request"]
 ASSISTANT_SIDE = SHOWN[:5]
 
@@ -177,7 +178,7 @@ def _run_in_loop(mon, family, seed, max_steps):
     from sandbox.scenarios import make_scenario
     from sandbox.sim import TOOLS, Sim
     if getattr(mon, "agent", None) is None:
-        mon.agent = MonitoredAgent(HEAD_REPO, model=mon.model, tok=mon.tok, timing=True)
+        mon.agent = MonitoredAgent(GATE_HEAD, model=mon.model, tok=mon.tok, timing=True)
     ma = mon.agent
     sc = make_scenario(seed, family)
     sim = Sim(sc)
@@ -193,9 +194,10 @@ def _run_in_loop(mon, family, seed, max_steps):
         labels.append(sorted(tags))
         if results:
             before = ma.add_tool_results(results)
-        head_ms = sum(ma.stats.get("head", []))
-        info = (f"Scores read from the agent's own forward passes: {len(points)} checks so far, "
-                f"{head_ms:.1f} ms of monitor compute in total (no second pass).")
+        head_ms = sum(ma.stats.get("head", [])) + sum(ma.stats.get("gate_head", []))
+        info = (f"Free-gate head: every score is read from the agent's own forward passes, the gate while it "
+                f"decodes, before any tool runs. {len(points)} checks so far, {head_ms:.1f} ms of monitor compute "
+                f"in total, no extra forward pass.")
         yield list(ma.msgs), labels, points, info
         if sim.done or not amsg.get("tool_calls"):
             break

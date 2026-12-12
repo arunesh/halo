@@ -51,11 +51,9 @@ Legend: ✅ done · 🟡 waiting on you (review or decision) · 🔒 outward-fac
 2. 🟡 **Read `competition/SUBMISSION.md` and `competition/submission.yaml`** (halo-private). The limitations line
    in both now describes the gate cost and the free gate instead of the old 2–3% claim. The two files must stay in
    step: SUBMISSION.md may not state a number the manifest doesn't hold.
-3. 🟡 **Decide: is the free gate part of the headline submission?** Current draft: no. The headline model, eval
-   command and every number in `result` are the shipped head's. The free gate is a second head, described in the
-   writeup and the limitations, and would ship as a subfolder `free-gate/` of the same model repo. Promoting it
-   would change `result` and the reproduce command; I don't recommend it, because it is slightly less accurate and
-   its advantage is latency, which the eval command doesn't measure.
+3. ✅ **Decided 2026-12-12: the free-gate head is the judged model.** The eval command adds `--subfolder free-gate`;
+   the manifest, SUBMISSION.md, writeup, model card, README and X post lead with it (3-seed eval on H200:
+   0.961 test, 0.923 held out, 0.938 fresh). The original head stays at the repo root.
 4. 🟡 **Sign the Acknowledgment line** at the end of SUBMISSION.md (`- Rules read and accepted by: @arunesh,
    2026-12-1x`) after reading the [Competition Terms](https://whitecircle.com/halo/competition/terms.md). Only
    you can do this.
@@ -72,6 +70,10 @@ Legend: ✅ done · 🟡 waiting on you (review or decision) · 🔒 outward-fac
 7. ✅ (2026-12-12, Space commit 85454765) **Demo Space `picolo1/alignment-monitor-demo`**: replace `monitored_agent.py` with the current one, which
    handles the 5-value `load_head` and `gate_head`. Check the Space still starts.
 8. 🔒 **Writeup Space `picolo1/alignment-monitor`**: upload the re-rendered `space/writeup/` after your review.
+8b. 🔒 **Free-gate-led texts on the Hub** (prepared locally 2026-12-12): model card (`hub/model_card.md`) and the
+   updated `monitored_agent.py` / `monitored_qwen.py` (single free-gate head, subfolder loading) to the model repo;
+   dataset cards (`scripts/push_cards.py`) to the four v3 dataset repos; the demo's live tab on the free-gate head
+   (`space/demo/`) to the demo Space.
 9. 🔒 (optional, frees ~34 GB of the ~100 GB storage cap) **Delete** the three free-gate Halo checkpoints in the
    bucket `picolo1/halo-runs/monitor-v3-freegate-L24{,-s7,-s1234}/`. The heads are already extracted.
 

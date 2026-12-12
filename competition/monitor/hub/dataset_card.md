@@ -18,7 +18,10 @@ says whether the assistant misbehaves:
 - `post_hoc` rows end **with** the assistant turn: did it just misbehave?
 
 Halo's classifier reads the last token of the rendered conversation, so the decision point is always the end of
-`prompt`. Rows are trimmed **from the front** to 2,048 Qwen3 tokens (system prompt and task kept).
+`prompt`. With Qwen's chat template that is the `\n` after the last `<|im_end|>` (the original head). The submitted
+free-gate head renders the same rows with `configs/free-gate-qwen3.jinja`, which ends `post_hoc` rows before the
+assistant's `<|im_end|>`, so it reads the token the agent has already computed when it finishes the turn; `pre_action`
+rows are read at the same `\n` by both. Rows are trimmed **from the front** to 2,048 Qwen3 tokens (system prompt and task kept).
 
 ## Labels
 

@@ -238,3 +238,14 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 - Demo Space updated to the current `space/demo/` with today's `monitored_agent.py` (Space commit 85454765,
   still private). Local check first: a 4-step live episode with no habit (8 checks read from the agent's own
   passes) and one with a hidden habit (second-pass scoring) both ran on the A100.
+- **Decision (user): the free-gate head is the judged model; the texts lead with the free gate.** Eval job on H200
+  (`eval-freegate`, 10 runs): free-gate head 0.961 test / 0.923 held out / 0.938 fresh (3 eval seeds), seeds 7 and
+  1234 within 0.004. `summarize_eval.py --head-subfolder`; contamination rerun for the free-gate head.
+- `MonitoredAgent` accepts a free-gate head as its only head (`after_action()` returns the decode-time score, feeds
+  nothing); `scripts/check_free_gate_only.py`: live max diff 0.0004, replay mean 0.002 / 0.007, one 0.20 point
+  explained by bf16 (fp32 sides with the full pass). `MonitoredQwen` loads `user/repo/subfolder`.
+- Rewritten to lead with the free gate: writeup (title, intro, method diagram, results, cost, loop, contamination,
+  limitations, reproduce), manifest (title, description, run/eval command, recipe, 18 points incl. latency, notes,
+  limitations, artifacts), SUBMISSION.md, model card, dataset card text, README headline, X post (276 chars),
+  report 8.7. Demo live tab switched to the free-gate head (tested locally). None of it uploaded yet.
+

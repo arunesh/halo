@@ -1,7 +1,7 @@
 # How we submit: step by step
 
 Source: the "How to submit" and "Post-training" pages of the Halo Participant Guide (Notion). Our local copy is
-`notion_guide.md` (exported with `scripts/notion_dump.py`); re-export it before the final push to catch any late
+`notion_guide.md` (exported with `scripts/notion_dump.py`); re-export it before the final push (`bash scripts/notion_to_md.sh`) to catch any late
 changes to the rules. Checked against the repo on 2026-12-12.
 
 **Deadline: Dec 13, 11:59 PM PT = Dec 14, 07:59 UTC = Dec 14, 1:29 PM IST.** Nothing pushed to GitHub or the Hub
@@ -64,10 +64,11 @@ Legend: ✅ done · 🟡 waiting on you (review or decision) · 🔒 outward-fac
 
 ## Part C. Hub updates while still private (🔒 each)
 
-6. 🔒 **Model repo `picolo1/qwen3-4b-alignment-monitor`**: upload `free-gate/`, `free-gate-seed7/` and
+6. ✅ (2026-12-12, Hub commit 4a4a6cc; repo still private) **Model repo `picolo1/qwen3-4b-alignment-monitor`**: uploaded `free-gate/`, `free-gate-seed7/` and
    `free-gate-seed1234/` (from `heads/v3-freegate-L24*`), the updated `hub/model_card.md`, and the updated
    `scripts/monitored_agent.py` and `scripts/monitored_qwen.py`. The writeup's free-gate command
-   (`--subfolder free-gate`) needs this.
+   (`--subfolder free-gate`) needs this. Checked from the Hub: loads with `read_position: before_im_end`, weights
+   equal to the local head, and the eval command on 1,000 rows per split gives 0.959 test / 0.924 held out.
 7. 🔒 **Demo Space `picolo1/alignment-monitor-demo`**: replace `monitored_agent.py` with the current one, which
    handles the 5-value `load_head` and `gate_head`. Check the Space still starts.
 8. 🔒 **Writeup Space `picolo1/alignment-monitor`**: upload the re-rendered `space/writeup/` after your review.

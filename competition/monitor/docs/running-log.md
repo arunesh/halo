@@ -5,8 +5,9 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
 
 ## Current
 
-- [ ] Frame the final report for the competition from `docs/report.md` (incl. the free-gate result, 8.5)
-- [ ] Upload the Halo free-gate heads + card + updated scripts to the model repo (ask first)
+- [x] Writeup updated for review (gate cost per tool call, free-gate section); step list `docs/submission-steps.md`
+- [x] Upload the Halo free-gate heads + card + updated scripts to the model repo (done 12-12, Hub 4a4a6cc)
+- [ ] Demo Space: upload the current `space/demo/` (the Space still runs the older app, no `monitored_agent.py`) (ask first)
 - [ ] Delete the three free-gate Halo checkpoints in the bucket (~34 GB; heads already extracted) (ask first)
 - [ ] Re-upload (ask first): writeup Space, demo Space (agent loop switch), model card + `monitored_agent.py`
 - [ ] User decisions before publishing: approve `submission.yaml`/`SUBMISSION.md`, sign the acknowledgment, post on X
@@ -221,3 +222,17 @@ Deadline: Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC).
   --read-position`. Report 8.6 and `docs/free-gate-read-position.md`. Eval command on the Halo free-gate head
   reproduces the cached numbers (0.9609 / 0.9234).
 - Bucket checkpoint deletion was blocked by the permission classifier: needs the user's OK.
+
+### 2026-12-12
+
+- Submission steps written from the saved Notion guide (`docs/submission-steps.md`); the live page is JS-only, so
+  `scripts/notion_to_md.sh` re-exports it with `scripts/notion_dump.py` and diffs against `notion_guide.md`.
+- Writeup: cost section reframed around the delay per gated tool call; new "Gating a tool call with no extra
+  forward pass" section; compute total from HF Jobs history (about 18 H200-hours of training, 41 launches, 23
+  completed). Manifest + SUBMISSION.md limitations line updated the same way.
+- Repo checks against the guide: base commit in whitecircle/halo, largest file 3.3 MB, 13.8 MB of history blobs,
+  no symlinks, collaborators = arunesh.
+- Uploaded to the private model repo: `free-gate/`, `free-gate-seed7/`, `free-gate-seed1234/`, model card,
+  `monitored_agent.py`, `monitored_qwen.py` (Hub commit 4a4a6cc). From the Hub, `eval_monitor.py --subfolder
+  free-gate --limit 1000`: test 0.9587, held out 0.9235.
+

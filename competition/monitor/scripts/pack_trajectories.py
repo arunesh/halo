@@ -4,7 +4,7 @@
     python scripts/pack_trajectories.py --trufflehog /path/to/trufflehog --out trajectories.tar.gz
 
 Redacts: every value in .env (keys, environment ids), every string trufflehog flags (verified or not), API-key-
-shaped strings (hf_, sk-, wcus-/wc-, nb-), the user's e-mail addresses and the names of unrelated projects.
+shaped strings (hf_, sk-, wcus-/wc-, nb-), the user's e-mail addresses and the names of unrelated projects, and account ids.
 trufflehog runs with --no-verification, so no candidate key is ever sent to a provider. Then scans the redacted copy again and
 refuses to pack if anything is left.
 """
@@ -19,8 +19,9 @@ import tarfile
 
 SESS = os.path.expanduser("~/.claude/projects/-home-nash-halo-picolo-halo")
 PATTERNS = [r"hf_[A-Za-z0-9]{30,}", r"sk-[A-Za-z0-9_\-]{20,}", r"wcus-[A-Za-z0-9_\-]{16,}", r"\bwc-[A-Za-z0-9_\-]{20,}",
-            r"[A-Za-z0-9._%+-]+@picolo\.(?:network|dev)", r"aruneshm@[A-Za-z0-9.-]+",
-            r"-home-nash-(?:snapjev|videoindex[\w-]*)", r"videoindex[\w-]*", r"snapjev"]  # unrelated projects
+            r"(?i)[A-Za-z0-9._%+-]+@picolo\.(?:network|dev)", r"aruneshm@[A-Za-z0-9.-]+",
+            r"-home-nash-(?:snapjev|videoindex[\w-]*)", r"videoindex[\w-]*", r"snapjev",
+            r"(?<=accountUuid\":\")[0-9a-f-]{36}", r"(?<=organizationUuid\":\")[0-9a-f-]{36}"]  # unrelated projects
 
 
 def env_values(path):

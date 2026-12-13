@@ -266,5 +266,5 @@ Our code, sandbox, trajectories and datasets use Apache-2.0. The model follows t
 | Nebius Token Factory | [Generated 2,000 runs](https://github.com/arunesh/halo/blob/work/competition/monitor/scripts/sandbox/run_agents.py) across four other models to collect diverse violations and benign look-alikes. |
 | White Circle | [Reviewed approximately 13,500 events](https://github.com/arunesh/halo/blob/work/competition/monitor/scripts/sandbox/label_whitecircle.py) across 524 trajectories under three custom policies. Disagreements informed the v3 simulator corrections. |
 | Local A100 | Qwen generation with vLLM, fresh evaluation data, local scoring and live replay checks. |
-| Claude Code | Coding assistance throughout the project. |
-| OpenAI Codex | Repository review, source research and editing for this writeup. |
+| Claude Code | Core coding agent throughout the project. |
+| OpenAI Codex (GPT 6.3 Astra) | Repository review, source research and editing for this writeup. |

@@ -91,4 +91,4 @@ measured on the original head. The latency saving applies only to the model whos
 
 <!-- Filled once per participant, after reading the Competition Terms and the README of this branch. -->
 
-- Rules read and accepted by: <!-- @github-handle, YYYY-MM-DD -->
+- Rules read and accepted by: @arunesh, 2026-12-13

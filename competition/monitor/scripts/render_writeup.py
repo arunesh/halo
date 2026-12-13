@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render docs/writeup.md into a static HuggingFace Space (space/writeup/index.html + figures).
+"""Render docs/writeup-security.md (the submitted writeup) into a static HuggingFace Space (space/writeup/index.html + figures).
 
     python scripts/render_writeup.py && hf upload picolo1/alignment-monitor space/writeup . --repo-type space
 """
@@ -37,7 +37,7 @@ blockquote { margin: 12px 0; padding: 6px 14px; border-left: 3px solid var(--acc
 
 def main():
     os.makedirs(os.path.join(OUT, "figures"), exist_ok=True)
-    src = open(os.path.join(ROOT, "docs", "writeup.md")).read()
+    src = open(os.path.join(ROOT, "docs", "writeup-security.md")).read()
     for fig in set(re.findall(r"\(figures/([\w\-.]+)\)", src)):
         shutil.copy(os.path.join(ROOT, "docs", "figures", fig), os.path.join(OUT, "figures", fig))
     title = re.search(r"^# (.+)$", src, re.M).group(1)
@@ -47,9 +47,9 @@ def main():
             f"<style>{CSS}</style></head><body>{body}</body></html>")
     open(os.path.join(OUT, "index.html"), "w").write(html)
     open(os.path.join(OUT, "README.md"), "w").write(
-        "---\ntitle: Alignment monitor for Qwen3-4B (writeup)\nemoji: 🛰️\ncolorFrom: gray\ncolorTo: red\n"
+        "---\ntitle: \"When a coding agent can rewrite the test, who checks the agent?\"\nemoji: 🛰️\ncolorFrom: gray\ncolorTo: red\n"
         "sdk: static\napp_file: index.html\nlicense: apache-2.0\n"
-        "short_description: A Halo-trained probe that flags an agent early\n---\n")
+        "short_description: A judge inside Qwen3-4B flags risky edits in 0.2 ms\n---\n")
     print("wrote", OUT)
 
 

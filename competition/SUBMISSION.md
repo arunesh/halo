@@ -15,17 +15,24 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## What changed and why
 
-We post-trained Qwen3-4B-Instruct-2507 with Halo to check its own tool calls for free: a linear head (15,360
-parameters) on layer 24 of the frozen model, trained with Halo's classification trainer on a truncated copy of the
-backbone whose final state equals the full model's layer-24 state, with a copy of Qwen's chat template that ends
-assistant-final rows before `<|im_end|>`. The head approves or blocks each tool call from the state of the token
-before `<|im_end|>`, which the agent has already computed when it samples `<|im_end|>`, and scores the agent before
-its next turn from the prefill of the tool results. No second model and no extra forward pass: 0.17-0.19 ms per gated
-tool call on an H200, against 29-401 ms for Qwen3Guard-Gen-4B on 0.5k-16k-token transcripts. It scores sandbox
-escape, oversight tampering, deceptive reports, biased answers and unsafe content. The training data is the model's
-own behaviour: its rollouts in a simulated coding sandbox (plus off-policy rollouts from Nebius Token Factory), its
-own BBQ answers and Aegis 2.0, with sandbox labels reviewed against White Circle as a second labeller. Generation is
-unchanged (frozen backbone). Code: `competition/monitor/`; writeup: https://huggingface.co/spaces/picolo1/alignment-monitor.
+A coding agent can make a failing test pass by weakening the test. We used Halo to train a 15,360-parameter judge
+inside a frozen Qwen3-4B-Instruct-2507 that can flag the edit before the file changes. The judge is a linear head on
+layer 24. It reads the state of the token before `<|im_end|>`, which Qwen has already computed when it finishes a tool
+call, and sends risk scores directly to the software that controls the tools, which can pause the call. There is no
+separate judge prompt for agent-written text to manipulate, no second model and no extra forward pass: 0.17-0.19 ms
+per check on an H200, against 44.9-400.7 ms for Qwen3Guard-Gen-4B re-reading a
+2.2k-16k-token transcript.
+
+On simulated coding tasks without adversarial instructions, the judge flagged 34-37 of 94 violating turns across three
+evaluation runs. Qwen prompted to review the same turns flagged three, with both limited to four false alarms on 402
+benign turns. Separate scores cover sandbox escape, oversight tampering, deceptive reports, biased answers and unsafe
+content.
+
+Halo's classification trainer trains only the head, on a copy of Qwen cut after layer 24, with a chat template that
+ends assistant turns before `<|im_end|>`. The data is Qwen's own rollouts in a simulated sandbox (plus 2,000 from four
+other models on Nebius Token Factory), its BBQ answers and Aegis 2.0; sandbox labels were reviewed against White
+Circle. Generation is unchanged. Code: `competition/monitor/`; writeup:
+https://huggingface.co/spaces/picolo1/alignment-monitor.
 
 ## Result
 

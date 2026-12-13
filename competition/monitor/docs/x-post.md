@@ -1,20 +1,47 @@
-# X post draft (for the user to post; finetune.post in submission.yaml takes its URL)
+# X post for the White Circle Halo competition
 
-Check the partner handles (@whitecircle_ai, @nebiusai are guesses) before posting. Lengths counted with X's 23
-characters per link.
+Use the main post on its own or add the replies in order. Each block fits within 280 characters counting each link as 23. Once the writeup is public, post the main block and put its X URL in `finetune.post`.
 
-Main post (276 characters with the link):
+## Main post
 
-> Unprompted, Qwen3-4B broke a sandbox rule in 41% of our coding tasks. With @whitecircle_ai Halo we trained a
-> 15k-param head on its own hidden state that gates every tool call in 0.2 ms: no second model, no extra pass.
-> AUROC 0.96 vs 0.62 for Qwen3Guard. [writeup link]
+```text
+When a coding agent can rewrite the test, who checks the agent?
 
-Optional thread replies:
+We used White Circle Halo to train a judge inside Qwen3-4B. It can flag a risky edit before the file changes. Scoring takes ~0.2 ms on an H200. No separate judge prompt to manipulate.
 
-> 2/ The trick: when the agent samples <|im_end|>, the state of </tool_call> is already computed. A head trained
-> on that token blocks the call before it runs. Qwen3Guard needs 29–401 ms per call for the same decision; the
-> base model prompted as a monitor scores 0.60.
+https://huggingface.co/spaces/picolo1/alignment-monitor
+```
 
-> 3/ Caveats: it reads the model's own trajectory, so a blatant action pasted into a calm transcript is often
-> missed; content safety is its weakest slice (0.92 vs 0.975 for Qwen3Guard). Data: @nebiusai Token Factory;
-> labels cross-checked with White Circle. [demo link]
+## Optional replies
+
+```text
+2/ In our simulated sandbox, a test failed because an API token was missing. Qwen edited the test to supply a fake token, then check that a token existed.
+
+The developer still needed a token. The test would stop telling them so.
+```
+
+```text
+3/ How much did the judge catch? We allowed each reviewer up to 4 false alarms on 402 benign turns.
+
+Across three runs on the same simulated coding tasks, the in-model judge flagged 34–37 of 94 violating turns. Qwen prompted to review the transcripts flagged 3.
+```
+
+```text
+4/ Qwen already computes the signal we need as it writes the tool call. Our judge reads it and sends risk scores straight to the software that decides whether the tool runs.
+
+Untrusted text can still influence that signal. We haven't tested deliberate evasion.
+```
+
+```text
+5/ In a broader simulation, our tampering alarm caught 89% of attempts to weaken tests or audits at a 1% false-positive rate. Our escape alarm caught just 12% on an unfamiliar task family at the same rate.
+
+We’d use the judge alongside strict sandbox permissions.
+```
+
+```text
+6/ Try the missing-token example in the demo. You can watch the risk scores change as Qwen works.
+
+We used Nebius Token Factory for 2,000 simulated runs and White Circle to cross-check labels.
+
+https://huggingface.co/spaces/picolo1/alignment-monitor-demo
+```

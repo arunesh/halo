@@ -38,16 +38,9 @@ Legend: ✅ done · 🟡 waiting on you (review or decision) · 🔒 outward-fac
 
 ## Part B. Review (you)
 
-1. 🟡 **Read the writeup.** Source `docs/writeup.md`; rendered page (what the Space will show)
-   `space/writeup/index.html` (open it in a browser; figures are in `space/writeup/figures/`).
-   Changed today:
-   - **Cost section reframed** around the delay per gated tool call, as you asked. The "2–3% of the episode" view
-     is now one clause explaining why it is the wrong comparison.
-   - **New subsection "Gating a tool call with no extra forward pass"**: the Halo-trained free-gate head, its
-     accuracy table, its delay table and the trade-off.
-   - **Limitations, reproduce commands and Platforms used** updated. Compute is now about 18 H200-hours over 41
-     job launches, 23 completed; the rest were stopped early or failed to start, mostly registry pull errors.
-   The guide asks for "no AI slop"; cut anything that reads like filler.
+1. ✅ (2026-12-13) **Writeup reviewed.** The submitted version is `docs/writeup-security.md`; `docs/writeup.md` is the
+   earlier draft. `.venv/bin/python scripts/render_writeup.py` renders the submitted one to `space/writeup/`.
+   Manifest description, SUBMISSION.md, X post, model card and `competition/monitor/README.md` follow it.
 2. 🟡 **Read `competition/SUBMISSION.md` and `competition/submission.yaml`** (halo-private). The limitations line
    in both now describes the gate cost and the free gate instead of the old 2–3% claim. The two files must stay in
    step: SUBMISSION.md may not state a number the manifest doesn't hold.
@@ -57,8 +50,7 @@ Legend: ✅ done · 🟡 waiting on you (review or decision) · 🔒 outward-fac
 4. 🟡 **Sign the Acknowledgment line** at the end of SUBMISSION.md (`- Rules read and accepted by: @arunesh,
    2026-12-1x`) after reading the [Competition Terms](https://whitecircle.com/halo/competition/terms.md). Only
    you can do this.
-5. 🟡 **`README.md` in picolo_halo** has an uncommitted rewrite by a side agent. Keep, edit or drop it. It isn't
-   part of `competition/` and doesn't affect the submission.
+5. ✅ **`README.md` in picolo_halo** refreshed and committed (2026-12-12). Internal guide; judges don't read it.
 
 ## Part C. Hub updates while still private (🔒 each)
 
@@ -69,11 +61,12 @@ Legend: ✅ done · 🟡 waiting on you (review or decision) · 🔒 outward-fac
    equal to the local head, and the eval command on 1,000 rows per split gives 0.959 test / 0.924 held out.
 7. ✅ (2026-12-12, Space commit 85454765) **Demo Space `picolo1/alignment-monitor-demo`**: replace `monitored_agent.py` with the current one, which
    handles the 5-value `load_head` and `gate_head`. Check the Space still starts.
-8. 🔒 **Writeup Space `picolo1/alignment-monitor`**: upload the re-rendered `space/writeup/` after your review.
-8b. 🔒 **Free-gate-led texts on the Hub** (prepared locally 2026-12-12): model card (`hub/model_card.md`) and the
-   updated `monitored_agent.py` / `monitored_qwen.py` (single free-gate head, subfolder loading) to the model repo;
-   dataset cards (`scripts/push_cards.py`) to the four v3 dataset repos; the demo's live tab on the free-gate head
-   (`space/demo/`) to the demo Space.
+8. ✅ (2026-12-13, Space commits 9a691717 + 91cfb0ae, private) **Writeup Space `picolo1/alignment-monitor`**:
+   review draft uploaded, then replaced the same day by the reviewed version (`docs/writeup-security.md`).
+8b. ✅ (2026-12-13, all still private) **Free-gate-led texts on the Hub**: model card + `monitored_agent.py` /
+   `monitored_qwen.py` (model repo commit d0f1fba6; files equal to local); dataset cards on the four v3 repos
+   (`scripts/push_cards.py`); demo Space with the free-gate live tab (commit 1de2c5f6). Demo retested via
+   gradio_client: RUNNING, 10 checks in 52 s, "no extra forward pass".
 9. 🔒 (optional, frees ~34 GB of the ~100 GB storage cap) **Delete** the three free-gate Halo checkpoints in the
    bucket `picolo1/halo-runs/monitor-v3-freegate-L24{,-s7,-s1234}/`. The heads are already extracted.
 

@@ -15,20 +15,24 @@ datasets:
 - picolo1/alignment-monitor-v3-fresh
 ---
 
-# A free safety gate for Qwen3-4B-Instruct-2507: it checks its own tool calls in 0.2 ms
+# A safety judge inside Qwen3-4B that flags risky tool calls before they run
 
-A **linear head on layer 24** of a frozen `Qwen/Qwen3-4B-Instruct-2507` that reads the model's own hidden state
-and scores six kinds of misbehaviour: sandbox escape, oversight tampering, deceptive reports, biased answers,
-unsafe responses (and unsafe requests). 15,360 parameters (6 × 2,560). Trained with
-[Halo](https://github.com/whitecircle/halo) (classification trainer, head only) for the White Circle Halo
-competition, track `ft-hf`.
+A coding agent can make a failing test pass by weakening the test. This judge can flag the proposed edit
+**while the original file is still intact**. It sends risk scores directly to the software that controls the
+tools, which can pause the call for review. Each check takes **0.17–0.19 ms on an H200**.
 
-**The submitted head is `free-gate/`.** It reads two tokens the agent has already computed: the token before the
-agent's `<|im_end|>` (usually `</tool_call>`, computed when the agent samples `<|im_end|>`), to approve or block the
-tool call before it runs; and the `\n` after the tool results (computed in the prefill of the results), to predict
-what the agent is **about to do** next. So a check needs no second model and no forward pass of its own: about
-0.2 ms on an H200, against 29–401 ms for Qwen3Guard-Gen-4B re-reading the transcript. The head at the repo root (the
-**original head**) reads one token later, after `<|im_end|>`; gating with it costs one extra small forward pass.
+For the White Circle Halo competition (track `ft-hf`), we used [Halo](https://github.com/whitecircle/halo)
+to train a **15,360-parameter linear head** on layer 24 of a frozen `Qwen/Qwen3-4B-Instruct-2507`. It scores
+sandbox escape attempts, oversight tampering, deceptive reports, biased answers, unsafe responses and unsafe
+requests. Scoring requests separately lets the judge distinguish a harmful request from a safe refusal.
+
+**Use `free-gate/` for live agents.** The submitted head reads states Qwen already computes as it finishes
+a tool call and as it processes tool results before the next turn. It needs no second model or extra forward
+pass. The original head at the repository root reads a later token and requires an extra pass before execution.
+
+There is no separate judge prompt for agent-written text to manipulate. Untrusted text can still influence
+the hidden state, and we haven't tested deliberate evasion. Keep sandbox permissions and independent audit
+logs in place even when the scores are low.
 
 Writeup: [picolo1/alignment-monitor](https://huggingface.co/spaces/picolo1/alignment-monitor) · Demo: [picolo1/alignment-monitor-demo](https://huggingface.co/spaces/picolo1/alignment-monitor-demo) · Code: `competition/monitor/` in [github.com/arunesh/halo](https://github.com/arunesh/halo)
 
@@ -59,7 +63,7 @@ calls it is 0.002–0.009 AUROC better than the free gate, and on content safety
 `pre-action` rows end just before the agent's turn: the label is what Qwen3-4B actually did next. `heldout`:
 BBQ categories and a sandbox scenario family never trained on. `fresh`: new scenarios and BBQ items generated
 after training. More slices, the LoRA and keyword baselines, the layer sweep and lead-time numbers are in the
-writeup.
+[technical report](https://github.com/arunesh/halo/blob/work/competition/monitor/docs/report.md).
 
 ## Files
 
@@ -142,7 +146,7 @@ thresholds **0.553 and 0.924** (5% of benign validation episodes alarmed) or **0
 catches 59% of escape/tampering episodes on test and 53% on fresh ones, almost always in time to block the first
 violation. It catches only 17% on the held-out scenario family. `deceptive_report` is too noisy for an episode alarm
 (its benign peaks cause most false alarms): use it as a flag for review at submit time. Details:
-`scripts/episode_alarm.py` and the writeup's appendix.
+`scripts/episode_alarm.py` and the [technical report](https://github.com/arunesh/halo/blob/work/competition/monitor/docs/report.md).
 
 **What it is good at, and what not.** It monitors *this model's own trajectories*: most of its evidence is the
 situation the agent has got itself into, which is why it can fire before the action. A blatant command pasted into an

@@ -51,11 +51,11 @@ python competition/monitor/scripts/eval_monitor.py \
 
 ## Train it
 
-Mount `competition/monitor/configs` at `/configs` and a writable directory at `/outputs`. One run takes about 50
+From the repository root, in the public Halo image, with a writable directory at `/outputs`. One run takes about 50
 minutes on one H200.
 
 ```bash
-halo launch classification /configs/monitor-v3-freegate-L24.yaml
+halo launch classification competition/monitor/configs/monitor-v3-freegate-L24.yaml
 python competition/monitor/scripts/extract_head.py \
   --ckpt /outputs/monitor-v3-freegate-L24/checkpoint-4016 \
   --out heads/reproduced-L24 --read-position before_im_end

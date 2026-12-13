@@ -321,8 +321,9 @@ done
 </code></pre>
 <p>To recover the counts in the first results table, open each evaluation JSON and select <code>splits.test["slice:agent/post_hoc/on_policy"]</code>. Multiply <code>pos</code> by <code>tpr@1%fpr</code> and round to the nearest integer. The <a href="https://github.com/arunesh/halo/blob/work/competition/monitor/scripts/score_monitor.py">scoring code</a> sets the threshold from the negative examples and flags only scores strictly above it.</p>
 <h3 id="train-the-judge">Train the judge</h3>
-<p>Mount the repository's <code>configs/</code> at <code>/configs</code> and a writable output directory at <code>/outputs</code>. The <a href="https://github.com/arunesh/halo/blob/work/competition/monitor/configs/monitor-v3-freegate-L24.yaml">training configuration</a> disables PEFT and unfreezes only <code>score</code>. We used two epochs, 2,048 tokens, batch size 16, two gradient accumulation steps, a learning rate of 0.001 and cosine decay with 20 warmup steps. One run took about 50 minutes on one H200. The <code>-s7</code> and <code>-s1234</code> configurations repeat the seed 42 run.</p>
-<pre><code class="language-bash">halo launch classification /configs/monitor-v3-freegate-L24.yaml
+<p>Launch from the root of the fork, with a writable output directory at <code>/outputs</code>. The <a href="https://github.com/arunesh/halo/blob/work/competition/monitor/configs/monitor-v3-freegate-L24.yaml">training configuration</a> disables PEFT and unfreezes only <code>score</code>. We used two epochs, 2,048 tokens, batch size 16, two gradient accumulation steps, a learning rate of 0.001 and cosine decay with 20 warmup steps. One run took about 50 minutes on one H200. The <code>-s7</code> and <code>-s1234</code> configurations repeat the seed 42 run.</p>
+<pre><code class="language-bash">halo launch classification competition/monitor/configs/monitor-v3-freegate-L24.yaml
+cd competition/monitor
 python scripts/extract_head.py \
   --ckpt /outputs/monitor-v3-freegate-L24/checkpoint-4016 \
   --out heads/reproduced-L24 --read-position before_im_end

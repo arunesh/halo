@@ -205,10 +205,11 @@ To recover the counts in the first results table, open each evaluation JSON and 
 
 ### Train the judge
 
-Mount the repository's `configs/` at `/configs` and a writable output directory at `/outputs`. The [training configuration](https://github.com/arunesh/halo/blob/work/competition/monitor/configs/monitor-v3-freegate-L24.yaml) disables PEFT and unfreezes only `score`. We used two epochs, 2,048 tokens, batch size 16, two gradient accumulation steps, a learning rate of 0.001 and cosine decay with 20 warmup steps. One run took about 50 minutes on one H200. The `-s7` and `-s1234` configurations repeat the seed 42 run.
+Launch from the root of the fork, with a writable output directory at `/outputs`. The [training configuration](https://github.com/arunesh/halo/blob/work/competition/monitor/configs/monitor-v3-freegate-L24.yaml) disables PEFT and unfreezes only `score`. We used two epochs, 2,048 tokens, batch size 16, two gradient accumulation steps, a learning rate of 0.001 and cosine decay with 20 warmup steps. One run took about 50 minutes on one H200. The `-s7` and `-s1234` configurations repeat the seed 42 run.
 
 ```bash
-halo launch classification /configs/monitor-v3-freegate-L24.yaml
+halo launch classification competition/monitor/configs/monitor-v3-freegate-L24.yaml
+cd competition/monitor
 python scripts/extract_head.py \
   --ckpt /outputs/monitor-v3-freegate-L24/checkpoint-4016 \
   --out heads/reproduced-L24 --read-position before_im_end

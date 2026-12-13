@@ -2,7 +2,7 @@
 model_name_or_path: picolo1/qwen3-4b-it-trunc-L24
 dataset: picolo1/alignment-monitor-v3-multi
 tools_field: tools
-chat_template: /configs/free-gate-qwen3.jinja   # ends an assistant-final row before its <|im_end|> (experiment free-gate)
+chat_template: competition/monitor/configs/free-gate-qwen3.jinja   # ends an assistant-final row before its <|im_end|> (experiment free-gate)
 force_chat_template: true
 attn_implementation: sdpa
 max_length: 2048

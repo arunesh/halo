@@ -7,5 +7,5 @@ cd "$(dirname "$0")/.."
 export HF_TOKEN="${HF_TOKEN:-$(grep ^HF_TOKEN= .env | cut -d= -f2)}"
 hf jobs run --detach --name "$name" --flavor h200 --timeout "$timeout" --secrets HF_TOKEN \
   -e HALO_IN_CONTAINER=1 -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True -e HF_HOME=/tmp/hf \
-  -v ./configs:/configs:ro -v hf://buckets/picolo1/halo-runs:/outputs \
+  -v ./configs:/configs:ro -v ./configs:/workspace/competition/monitor/configs:ro -v hf://buckets/picolo1/halo-runs:/outputs \
   public.ecr.aws/whitecircle/halo:hopper-1.3.0 -- halo launch classification "/configs/$name.yaml" 2>&1 | grep -o 'id=[0-9a-f]*'

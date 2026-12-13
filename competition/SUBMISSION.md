@@ -68,8 +68,8 @@ python competition/monitor/scripts/eval_monitor.py --model picolo1/qwen3-4b-alig
 
 One H200, about 3 minutes. The same command with `--model Qwen/Qwen3-4B-Instruct-2507` scores the base model,
 `--data picolo1/alignment-monitor-v3-fresh` the fresh items, and without `--subfolder` the original head. Training:
-`halo launch classification /configs/monitor-v3-freegate-L24.yaml` in the Halo image with `competition/monitor/configs`
-mounted at `/configs` (1x H200), then `scripts/extract_head.py --read-position before_im_end`.
+`halo launch classification competition/monitor/configs/monitor-v3-freegate-L24.yaml` from the repository root in the
+Halo image (1x H200), then `competition/monitor/scripts/extract_head.py --read-position before_im_end`.
 
 ## What it builds on
 

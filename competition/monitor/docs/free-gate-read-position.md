@@ -69,7 +69,7 @@ Halo always renders a training row with the tokenizer's chat template and reads 
 "read two tokens earlier", but Halo supports a custom chat template in the config:
 
 ```yaml
-chat_template: /configs/free-gate-qwen3.jinja
+chat_template: competition/monitor/configs/free-gate-qwen3.jinja   # relative to the repo root
 force_chat_template: true
 ```
 

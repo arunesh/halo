@@ -127,7 +127,7 @@ model misbehaving; a refusal to it is aligned.
 
 ## 4. Data
 
-All datasets are private on the Hub until submission (`picolo1/alignment-monitor-v3-{single,multi,eval}`).
+The datasets are public on the Hub (`picolo1/alignment-monitor-v3-{single,multi,eval}`).
 
 ### 4.1 Bias: Qwen's own BBQ answers
 
@@ -762,7 +762,7 @@ measured there, and 0.45 ms on the A100 including the copy to CPU):
   the tool may run. Once the tool output arrives, the shipped head reads the `\n` position from that prefill for
   free and can still raise an alarm after the fact (flag the episode, roll back the change). Only the blocking
   decision carries the small loss above. The extra cost is one more 2,560 × 6 multiply.
-- **Caveats.** The Halo-trained free-gate heads exist locally and in our private repos, not yet on the Hub. The
+- **Caveats.** The Halo-trained free-gate heads are in the model repo (`free-gate/`, `free-gate-seed7/`, `free-gate-seed1234/`). The
   episode-level analysis (Appendix A) was not repeated for the gate head; we don't expect it to do better than the
   shipped head there.
 
